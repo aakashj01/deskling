@@ -230,6 +230,9 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun equip(itemId: String) { viewModelScope.launch { stores.pet.update { PetEngine.equip(it, itemId) } } }
     fun unequip(slot: Slot) { viewModelScope.launch { stores.pet.update { PetEngine.unequip(it, slot) } } }
+    fun changePet(species: Species, name: String) {
+        viewModelScope.launch { stores.pet.update { PetEngine.changePet(it, species, name, Instant.now()) } }
+    }
     fun renamePet(name: String) { viewModelScope.launch { stores.pet.update { it.copy(name = name.trim().ifBlank { it.name }) } } }
 
     override fun onCleared() {

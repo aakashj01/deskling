@@ -2,6 +2,9 @@
 
 package com.deskling.ui.home
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.ui.platform.testTag
 import com.deskling.ui.components.LocalStillFrames
 import com.deskling.ui.components.FitClock
@@ -388,6 +391,16 @@ private fun Countdowns(list: List<com.deskling.core.Countdown>, today: LocalDate
 }
 
 @Composable
+private fun SunTime(icon: ImageVector, label: String, time: String) {
+    val p = LocalLook.current.palette
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, label, Modifier.size(13.dp), tint = p.accent)
+        Spacer(Modifier.width(3.dp))
+        SubText(time)
+    }
+}
+
+@Composable
 private fun SkyCard(vm: DeskViewModel) {
     val weather by vm.stores.weather.flow.collectAsStateWithLifecycle()
     val now = rememberNow(60_000)
@@ -401,13 +414,14 @@ private fun SkyCard(vm: DeskViewModel) {
             MoonDisc(moon.phase, 34.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                DeskText(moon.name.label, size = 15.sp)
+                DeskText(moon.name.label, size = 15.sp, maxLines = 2)
                 SubText("${(moon.illumination * 100).roundToInt()}% lit")
             }
             if (today != null && today.sunrise > 0) {
-                Column(horizontalAlignment = Alignment.End) {
-                    SubText("Sunrise " + shortTime(Instant.ofEpochSecond(today.sunrise).atZone(zone).toLocalTime(), look.use24h))
-                    SubText("Sunset " + shortTime(Instant.ofEpochSecond(today.sunset).atZone(zone).toLocalTime(), look.use24h))
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SunTime(Icons.Rounded.ArrowUpward, "Sunrise", shortTime(Instant.ofEpochSecond(today.sunrise).atZone(zone).toLocalTime(), look.use24h))
+                    SunTime(Icons.Rounded.ArrowDownward, "Sunset", shortTime(Instant.ofEpochSecond(today.sunset).atZone(zone).toLocalTime(), look.use24h))
                 }
             }
         }

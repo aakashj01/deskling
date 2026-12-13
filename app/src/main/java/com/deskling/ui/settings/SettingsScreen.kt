@@ -1,5 +1,8 @@
 package com.deskling.ui.settings
 
+import com.deskling.ui.pet.ChangePetSheet
+import androidx.compose.material.icons.rounded.ViewCarousel
+import com.deskling.ui.Panel
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.horizontalScroll
@@ -122,6 +125,7 @@ import java.time.ZonedDateTime
 
 private enum class Section(val title: String, val icon: ImageVector) {
     LOOK("Look", Icons.Rounded.Palette),
+    PANELS("Panels", Icons.Rounded.ViewCarousel),
     LIGHT("Light & night", Icons.Rounded.Brightness6),
     WEATHER("Weather", Icons.Rounded.Cloud),
     CALENDAR("Calendar", Icons.Rounded.CalendarMonth),
@@ -136,6 +140,7 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
     val settings by vm.stores.settings.flow.collectAsStateWithLifecycle()
     var section by remember { mutableStateOf(Section.LOOK) }
     var countdowns by remember { mutableStateOf(false) }
+    var changePet by remember { mutableStateOf(false) }
     val p = LocalLook.current.palette
     val update: ((Settings) -> Settings) -> Unit = { vm.updateSettings(it) }
 
@@ -144,11 +149,12 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
         Column(mod.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (section) {
                 Section.LOOK -> LookSection(settings, ambient, update)
+                Section.PANELS -> PanelsSection(settings, update)
                 Section.LIGHT -> LightSection(settings, ambient, update)
                 Section.WEATHER -> WeatherSection(vm, settings, update)
                 Section.CALENDAR -> CalendarSection(vm, settings, update)
                 Section.CLOCKS -> ClocksSection(settings, update) { countdowns = true }
-                Section.PET -> PetSection(vm)
+                Section.PET -> PetSection(vm) { changePet = true }
                 Section.SETUP -> SetupSection(ambient, onApps)
                 Section.ABOUT -> AboutSection()
             }
@@ -194,6 +200,7 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
         }
     }
     if (countdowns) CountdownEditor(vm) { countdowns = false }
+    if (changePet) ChangePetSheet(vm) { changePet = false }
 }
 
 // ----------------------------------------------------------------------------- building blocks
@@ -209,14 +216,14 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, sub: String?, value: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, sub: String?, value: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val p = LocalLook.current.palette
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!value) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             DeskText(title, size = 15.sp)
             if (sub != null) SubText(sub, size = 12.sp, maxLines = 2)
         }
-        Switch(value, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.accent))
+        Switch(value, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = p.accent))
     }
 }
 
@@ -294,11 +301,34 @@ private fun ThemeCard(t: DeskTheme, mode: AmbientMode, selected: Boolean, onClic
 }
 
 @Composable
+private fun PanelsSection(s: Settings, update: ((Settings) -> Settings) -> Unit) {
+    Group("Panels to swipe through") {
+        for (panel in Panel.entries) {
+            if (panel == Panel.HOME) {
+                SwitchRow(panel.title, panel.blurb + " · always on", true, enabled = false) {}
+            } else {
+                SwitchRow(panel.title, panel.blurb, panel.name !in s.hiddenPanels) { on ->
+                    update { it.copy(hiddenPanels = if (on) it.hiddenPanels - panel.name else it.hiddenPanels + panel.name) }
+                }
+            }
+        }
+        SubText("A hidden panel only leaves the swipe order. Alarms still ring, the focus timer keeps running and your pet keeps its progress.", size = 12.sp, maxLines = 3)
+    }
+}
+
+@Composable
 private fun LightSection(s: Settings, ambient: Ambient, update: ((Settings) -> Settings) -> Unit) {
     Group("Right now") {
         val lux = ambient.lux?.let { "%.0f lux".format(it) } ?: "no light sensor"
         DeskText("Room light: $lux  ·  ${ambient.mode.name.lowercase().replaceFirstChar { it.uppercase() }} look", size = 15.sp)
-        SubText("Day above about 90 lux, evening below 50, night below 3. The screen follows smoothly.", size = 12.sp, maxLines = 2)
+        SubText(lookReason(s, ambient), size = 12.sp, maxLines = 3)
+    }
+    Group("Evening") {
+        SwitchRow(
+            "Evening look after sunset",
+            ambient.sunset?.let { "Softer colours from sunset (${formatClock(it, s.use24h)}) to sunrise" } ?: "Softer colours from sunset to sunrise",
+            s.eveningLook,
+        ) { v -> update { it.copy(eveningLook = v) } }
     }
     Group("Brightness") {
         SwitchRow("Automatic brightness", "Uses the light sensor; no camera", s.autoBrightness) { v -> update { it.copy(autoBrightness = v) } }
@@ -321,6 +351,29 @@ private fun LightSection(s: Settings, ambient: Ambient, update: ((Settings) -> S
         SwitchRow("Pixel shift", "Moves everything a few pixels each minute so nothing burns in", s.burnInShift) { v -> update { it.copy(burnInShift = v) } }
         SwitchRow("Wave to flip", "Wave over the top of the phone: next panel by day, peek at night, snooze an alarm", s.waveGesture) { v -> update { it.copy(waveGesture = v) } }
         ChoiceRow("Go back to the clock after", listOf(0, 1, 3, 10), s.returnHomeMinutes, { if (it == 0) "Never" else "$it min" }) { v -> update { it.copy(returnHomeMinutes = v) } }
+    }
+}
+
+private fun formatClock(t: LocalTime, use24h: Boolean): String =
+    if (use24h) "%02d:%02d".format(t.hour, t.minute)
+    else "%d:%02d %s".format(if (t.hour % 12 == 0) 12 else t.hour % 12, t.minute, if (t.hour < 12) "am" else "pm")
+
+/** One plain sentence saying why the screen looks the way it does right now. */
+private fun lookReason(s: Settings, ambient: Ambient): String {
+    val sunset = ambient.sunset?.let { formatClock(it, s.use24h) }
+    val sunrise = ambient.sunrise?.let { formatClock(it, s.use24h) }
+    return when (ambient.mode) {
+        AmbientMode.NIGHT -> when (s.nightTrigger) {
+            NightTrigger.SCHEDULE -> "Night look because it's past bedtime. It ends at wake-up time."
+            else -> if (ambient.lux != null) "Night look because the room is dark. It ends when the lights come on."
+                else "Night look because it's past bedtime (no light sensor on this phone)."
+        }
+        AmbientMode.EVENING -> "Evening look because the sun has set${sunset?.let { " ($it)" } ?: ""}. Day look returns at sunrise${sunrise?.let { " ($it)" } ?: ""}."
+        AmbientMode.DAY -> buildString {
+            append("Day look until sunset${sunset?.let { " ($it)" } ?: ""}. ")
+            append(if (s.nightTrigger == NightTrigger.AUTO) "Night look only when the room goes dark; brightness follows the room all day."
+                else "Brightness follows the room all day.")
+        }
     }
 }
 
@@ -476,7 +529,7 @@ private fun ClocksSection(s: Settings, update: ((Settings) -> Settings) -> Unit,
 private fun cityOf(zone: String) = zone.substringAfterLast('/').replace('_', ' ')
 
 @Composable
-private fun PetSection(vm: DeskViewModel) {
+private fun PetSection(vm: DeskViewModel, onChangePet: () -> Unit) {
     val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
     Group("Your desk pet") {
         if (!pet.adopted) {
@@ -488,6 +541,12 @@ private fun PetSection(vm: DeskViewModel) {
                 Button(onClick = { vm.renamePet(name) }, enabled = name.isNotBlank() && name != pet.name, colors = ButtonDefaults.buttonColors(containerColor = LocalLook.current.palette.accent)) { Text("Rename") }
             }
         }
+    }
+    if (pet.adopted) Group("Change pet") {
+        SubText("Swap ${pet.name} for a different pet. The new one starts as a baby; your coins, items, badges and streak stay.", size = 13.sp, maxLines = 3)
+        OutlinedButton(onClick = onChangePet) { Text("Change pet…", color = LocalLook.current.palette.text) }
+    }
+    Group("Good to know") {
         SubText("Your pet never gets sick and never makes you feel bad. Left alone, it just naps or gets a bit bored until you're back.", size = 12.sp, maxLines = 2)
     }
 }

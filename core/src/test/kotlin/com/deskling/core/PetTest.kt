@@ -110,4 +110,26 @@ class PetTest {
         assertEquals("Zzz…", PetChatter.line(base.copy(mood = Mood.SLEEPING), 3))
         for (seed in 0L..50L) assertTrue(PetChatter.line(base.copy(minutesUntilNext = null, nextEventTitle = null), seed).isNotBlank())
     }
+
+    @Test fun changingPetKeepsWhatYouEarned() {
+        val old = PetEngine.adopt(Species.FOX, "Biscuit", t0).copy(
+            xp = 900, coins = 145, streakDays = 6, bestStreak = 9, badges = setOf("first_focus"),
+            owned = PetEngine.STARTER_ITEMS + "party_hat", equipped = PetEngine.STARTER_EQUIPPED + (Slot.HEAD to "party_hat"),
+            counters = PetCounters(focusSessions = 14),
+        )
+        val later = t0.plus(Duration.ofDays(30))
+        val new = PetEngine.changePet(old, Species.BUNNY, "  Clover ", later)
+        assertEquals(Species.BUNNY, new.species)
+        assertEquals("Clover", new.name)
+        assertEquals(0L, new.xp)
+        assertEquals(LifeStage.BABY, PetEngine.stage(PetEngine.level(new.xp)))
+        assertEquals(145, new.coins)
+        assertEquals(old.owned, new.owned)
+        assertEquals(old.equipped, new.equipped)
+        assertEquals(old.badges, new.badges)
+        assertEquals(6, new.streakDays)
+        assertEquals(14, new.counters.focusSessions)
+        assertEquals(later.toEpochMilli(), new.adoptedAt)
+        assertEquals("Raccoon", PetEngine.changePet(old, Species.RACCOON, " ", later).name)
+    }
 }

@@ -17,7 +17,7 @@ The APK is signed with a debug key. That's fine for installing on your own phone
 
 ## What's on each panel
 
-Swipe sideways to move between panels. If you wave a hand over the top of the phone, it flips to the next one. At night, a wave brings the normal display back for 20 seconds. After a few minutes untouched, Deskling goes back to Home on its own; you can change the delay in Settings → Light & night.
+Swipe sideways to move between panels. Turn off the ones you don't need in **Settings → Panels**; Home always stays. A hidden panel keeps working in the background, so alarms still ring. If you wave a hand over the top of the phone, it flips to the next one. At night, a wave brings the normal display back for 20 seconds. After a few minutes untouched, Deskling goes back to Home on its own; you can change the delay in Settings → Light & night.
 
 | Panel | What it does |
 |---|---|
@@ -31,13 +31,16 @@ Swipe sideways to move between panels. If you wave a hand over the top of the ph
 ## Light, night and themes
 
 - **Brightness** follows the phone's light sensor, between the dimmest and brightest levels you set.
-- **Evening and night** are worked out from the room light, or from bedtime and wake times if you prefer a schedule. At night the screen shows a dim red clock on black, or a dimmed version of your theme if you choose that instead.
+- **Evening** follows the sun: the theme's softer evening colours start at sunset and end at sunrise. You can turn the evening look off in Settings → Light & night. A dim room in the afternoon never triggers it.
+- **Night** starts when the room goes dark (lights off), or at bedtime if you prefer a schedule. The screen waits 30 seconds of steady darkness, with no touches, before it switches, so a hand or a shadow can't trigger it. At night the screen shows a dim red clock on black, or a dimmed version of your theme if you choose that instead. Settings → Light & night says in one line why the screen looks the way it does right now.
 - **Burn-in.** Everything shifts by a few pixels each minute to protect the screen.
 - **Themes:** Aurora, Minimal, Flip, Neon, Paper and Terminal. Each has its own fonts and clock face, plus a day and an evening palette.
 
 ## The desk pet
 
-Choose a cat, a fox or a red panda and give it a name. It grows from baby to young at level 5 and to grown-up at level 12.
+Choose a cat, fox, red panda, shiba, bunny or raccoon and give it a name. It grows from baby to young at level 5 and to grown-up at level 12.
+
+To switch to a different pet, use **Settings → Desk pet → Change pet**. You pick the new pet, read what changes, and confirm twice. The new pet starts as a baby at level 1; your coins, items, badges and streak stay.
 
 | You… | It gets |
 |---|---|
@@ -71,7 +74,7 @@ It does not ask for the camera, microphone, location, contacts or storage. You c
 Requires JDK 17 and the Android SDK (compile SDK 36).
 
 ```
-./gradlew :core:test                 # logic tests (40)
+./gradlew :core:test                 # logic tests (54)
 ./gradlew :app:assembleRelease       # app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:recordRoborazziDebug  # renders the screenshots in app/screenshots/
 ```

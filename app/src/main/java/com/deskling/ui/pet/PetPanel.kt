@@ -2,6 +2,11 @@
 
 package com.deskling.ui.pet
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -651,7 +656,64 @@ fun Medal(earned: Boolean, modifier: Modifier = Modifier) {
 
 // ----------------------------------------------------------------------------- adoption
 
-private val suggestedNames = mapOf(Species.CAT to "Mochi", Species.FOX to "Ember", Species.RED_PANDA to "Maple")
+internal val suggestedNames = mapOf(
+    Species.CAT to "Mochi", Species.FOX to "Ember", Species.RED_PANDA to "Maple",
+    Species.SHIBA to "Hachi", Species.BUNNY to "Clover", Species.RACCOON to "Bandit",
+)
+
+/** The six species side by side (or stacked on a narrow screen), the chosen one highlighted. */
+@Composable
+internal fun SpeciesPicker(selected: Species, exclude: Species? = null, onPick: (Species) -> Unit) {
+    val p = LocalLook.current.palette
+    val all = Species.entries.filter { it != exclude }
+        if (isNarrow()) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in all) {
+                val on = s == selected
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
+                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
+                        .clickable { onPick(s) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(76.dp)) {
+                        PetFigure(
+                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
+                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
+                            stageOverride = LifeStage.BABY, showParticles = false,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
+                        SubText(s.blurb, size = 13.sp, maxLines = 2)
+                    }
+                }
+            }
+        } else Row(Modifier.widthIn(max = 940.dp).fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in all) {
+                val on = s == selected
+                val shape = RoundedCornerShape(22.dp)
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
+                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
+                        .clickable { onPick(s) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(100.dp)) {
+                        PetFigure(
+                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
+                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
+                            stageOverride = LifeStage.BABY, showParticles = false,
+                        )
+                    }
+                    DeskText(s.label, size = 16.sp, weight = FontWeight.SemiBold)
+                    SubText(s.blurb, size = 12.sp, maxLines = 3, align = TextAlign.Center)
+                }
+            }
+        }
+}
+
 
 @Composable
 private fun AdoptScreen(vm: DeskViewModel) {
@@ -669,52 +731,7 @@ private fun AdoptScreen(vm: DeskViewModel) {
         SubText("It grows when you focus, get up on time and say hello each day. It never gets sick or sad; when you're away it naps.", size = 14.sp, maxLines = 3, modifier = Modifier.widthIn(max = 640.dp))
         Spacer(Modifier.height(14.dp))
         val narrow = isNarrow()
-        if (narrow) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (s in Species.entries) {
-                val on = s == species
-                val shape = RoundedCornerShape(20.dp)
-                Row(
-                    Modifier.fillMaxWidth().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
-                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
-                        .clickable { species = s }.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(86.dp)) {
-                        PetFigure(
-                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
-                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
-                            stageOverride = LifeStage.BABY, showParticles = false,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
-                        SubText(s.blurb, size = 13.sp, maxLines = 2)
-                    }
-                }
-            }
-        } else Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            for (s in Species.entries) {
-                val on = s == species
-                val shape = RoundedCornerShape(22.dp)
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
-                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
-                        .clickable { species = s }.padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(118.dp)) {
-                        PetFigure(
-                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
-                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
-                            stageOverride = LifeStage.BABY, showParticles = false,
-                        )
-                    }
-                    DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
-                    SubText(s.blurb, size = 12.sp, maxLines = 3)
-                }
-            }
-        }
+        SpeciesPicker(species) { species = it }
         Spacer(Modifier.height(14.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -731,5 +748,90 @@ private fun AdoptScreen(vm: DeskViewModel) {
                 Text("Adopt $finalName", fontFamily = LocalLook.current.theme.uiFont, fontSize = 16.sp)
             }
         }
+    }
+}
+
+/**
+ * Swapping pets is a big moment, so it takes three deliberate steps: pick the new pet, read
+ * exactly what changes, then a final "are you sure?".
+ */
+@Composable
+internal fun ChangePetSheet(vm: DeskViewModel, onClose: () -> Unit) {
+    val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
+    val p = LocalLook.current.palette
+    val warn = Color(0xFFE5484D)
+    var species by remember { mutableStateOf(Species.entries.first { it != pet.species }) }
+    var name by remember { mutableStateOf("") }
+    var step by remember { mutableIntStateOf(0) }
+    val finalName = name.trim().ifBlank { suggestedNames.getValue(species) }
+    val level = PetEngine.level(pet.xp)
+    val oldName = pet.name
+    DeskSheet(if (step == 0) "Change pet" else "Say goodbye to $oldName?", onClose) {
+        if (step == 0) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                SubText("Choose who moves onto your desk next.", size = 14.sp, maxLines = 2)
+                Spacer(Modifier.height(12.dp))
+                SpeciesPicker(species) { species = it }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it.take(16) },
+                    label = { Text("Name") }, placeholder = { Text(suggestedNames.getValue(species)) },
+                    singleLine = true, modifier = if (isNarrow()) Modifier.fillMaxWidth() else Modifier.width(280.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                )
+            }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = onClose) { Text("Keep $oldName", color = p.subtext) }
+                Button(onClick = { step = 1 }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Continue") }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    PetCard(pet, Mood.CONTENT, "$oldName · level $level")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(28.dp), tint = p.subtext)
+                    PetCard(PetState(adopted = true, species = species, name = finalName, equipped = emptyMap()), Mood.HAPPY, "$finalName · level 1")
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DeskText("$oldName the ${pet.species.label.lowercase()} leaves your desk. $finalName arrives as a baby at level 1.", size = 15.sp, maxLines = 3)
+                    SubText("You keep ${pet.coins} coins, ${pet.owned.size} items, ${pet.badges.size} badges and your ${pet.streakDays}-day streak.", size = 13.sp, maxLines = 3)
+                    DeskText("${oldName}'s level $level can't be brought back.", size = 13.sp, color = warn, maxLines = 2)
+                }
+            }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = { step = 0 }) { Text("Back", color = p.subtext) }
+                OutlinedButton(onClick = onClose) { Text("Keep $oldName", color = p.text) }
+                Button(onClick = { step = 2 }, colors = ButtonDefaults.buttonColors(containerColor = warn)) { Text("Change to $finalName") }
+            }
+        }
+    }
+    if (step == 2) {
+        AlertDialog(
+            onDismissRequest = { step = 1 },
+            title = { Text("Are you completely sure?") },
+            text = { Text("$oldName and level $level will be gone for good. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = { vm.changePet(species, finalName); onClose() }) { Text("Yes, welcome $finalName", color = warn) }
+            },
+            dismissButton = { TextButton(onClick = onClose) { Text("No, keep $oldName") } },
+        )
+    }
+}
+
+@Composable
+private fun PetCard(pet: PetState, mood: Mood, caption: String) {
+    val p = LocalLook.current.palette
+    Column(
+        Modifier.width(160.dp).clip(RoundedCornerShape(20.dp)).background(p.card).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(92.dp)) { PetFigure(pet, mood, Modifier.fillMaxSize(), showParticles = false) }
+        DeskText(caption, size = 14.sp, weight = FontWeight.Medium)
     }
 }

@@ -106,7 +106,17 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-enum class Panel(val title: String) { HOME("Home"), PET("Pet"), CALENDAR("Calendar"), PHOTOS("Photos"), FOCUS("Focus"), ALARMS("Alarms") }
+enum class Panel(val title: String, val blurb: String) {
+    HOME("Home", "Clock, weather and what's next"),
+    PET("Pet", "Your desk pet's room"),
+    CALENDAR("Calendar", "Month view and agenda"),
+    PHOTOS("Photos", "Photo deck from a folder"),
+    FOCUS("Focus", "Focus timer and soundscapes"),
+    ALARMS("Alarms", "Set and edit alarms"),
+}
+
+/** The panels to swipe through, in order. Home is always there. */
+fun visiblePanels(hidden: Set<String>): List<Panel> = Panel.entries.filter { it == Panel.HOME || it.name !in hidden }
 
 /** What the panels need to know about the room and the hardware. */
 data class Ambient(val mode: AmbientMode, val lux: Float?, val battery: BatteryInfo, val sunrise: LocalTime?, val sunset: LocalTime?)
@@ -158,8 +168,8 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
         Schedule(runCatching { LocalTime.parse(settings.bedtime) }.getOrDefault(LocalTime.of(22, 30)), runCatching { LocalTime.parse(settings.wakeTime) }.getOrDefault(LocalTime.of(6, 30)))
     }
     val luxBucket = lux?.let { (it * 2).toInt() }
-    LaunchedEffect(luxBucket, minuteKey, settings.nightTrigger, schedule, sunrise, sunset) {
-        rawMode = AmbientLogic.decide(settings.nightTrigger, lux, rawMode, now.toLocalTime(), sunrise, sunset, schedule)
+    LaunchedEffect(luxBucket, minuteKey, settings.nightTrigger, settings.eveningLook, schedule, sunrise, sunset) {
+        rawMode = AmbientLogic.decide(settings.nightTrigger, lux, rawMode, now.toLocalTime(), sunrise, sunset, schedule, settings.eveningLook)
     }
     LaunchedEffect(rawMode, nowMs / 1000) {
         mode = if (luxOverride != null) rawMode else gate.update(rawMode, System.currentTimeMillis(), lastTouch)
@@ -196,19 +206,23 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
     val look = DeskLook(theme, shownMode, palette, settings.use24h, settings.showSeconds, settings.fahrenheit)
     val ambient = Ambient(mode, lux, battery, sunrise, sunset)
 
-    val pager = rememberPagerState(initialPage = initialPanel.ordinal) { Panel.entries.size }
+    val panels = remember(settings.hiddenPanels) { visiblePanels(settings.hiddenPanels) }
+    val pager = rememberPagerState(initialPage = panels.indexOf(initialPanel).coerceAtLeast(0)) { panels.size }
+    fun openPanel(p: Panel) { panels.indexOf(p).takeIf { it >= 0 }?.let { scope.launch { pager.animateScrollToPage(it) } } }
+    // If the panel on screen was just switched off, go home.
+    LaunchedEffect(panels) { if (pager.currentPage >= panels.size) pager.scrollToPage(0) }
     var showSettings by remember { mutableStateOf(openSettings) }
     var showApps by remember { mutableStateOf(false) }
 
     WaveDetector(settings.waveGesture && sunriseProgress == null) {
         lastTouch = System.currentTimeMillis()
         if (mode == AmbientMode.NIGHT) peekUntil = System.currentTimeMillis() + 20_000
-        else scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % Panel.entries.size) }
+        else scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % panels.size) }
     }
 
     // Wander back to the home panel when left alone (not from photos or a running focus timer).
     LaunchedEffect(lastTouch, pager.currentPage, focus.running, settings.returnHomeMinutes) {
-        val page = Panel.entries[pager.currentPage]
+        val page = panels.getOrNull(pager.currentPage) ?: return@LaunchedEffect
         if (page == Panel.HOME || page == Panel.PHOTOS || settings.returnHomeMinutes <= 0) return@LaunchedEffect
         if (page == Panel.FOCUS && focus.running) return@LaunchedEffect
         delay(settings.returnHomeMinutes * 60_000L)
@@ -237,10 +251,10 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
             ) {
                 ThemedBackdrop()
                 Box(Modifier.fillMaxSize().offset { IntOffset(shift.first, shift.second) }) {
-                    HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { it }) { page ->
+                    HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { panels.getOrNull(it)?.name ?: it }) { page ->
                         Box(Modifier.fillMaxSize().padding(top = TopStrip)) {
-                            when (Panel.entries[page]) {
-                                Panel.HOME -> HomePanel(vm, ambient, nextRingMs, onOpen = { p -> scope.launch { pager.animateScrollToPage(p.ordinal) } }, onSettings = { showSettings = true })
+                            when (panels.getOrNull(page) ?: Panel.HOME) {
+                                Panel.HOME -> HomePanel(vm, ambient, nextRingMs, onOpen = { p -> openPanel(p) }, onSettings = { showSettings = true })
                                 Panel.PET -> PetPanel(vm, ambient)
                                 Panel.CALENDAR -> CalendarPanel(vm, onSettings = { showSettings = true })
                                 Panel.PHOTOS -> PhotoPanel(vm)
@@ -251,7 +265,7 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
                     }
                 }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                    ControlsBar(pager, controlsVisible, onSettings = { showSettings = true }, onApps = { showApps = true }, onPage = { scope.launch { pager.animateScrollToPage(it) } })
+                    ControlsBar(pager, panels, controlsVisible, onSettings = { showSettings = true }, onApps = { showApps = true }, onPage = { scope.launch { pager.animateScrollToPage(it) } })
                 }
                 if (redNight) {
                     NightClock(settings.use24h, nextRingMs, Modifier.fillMaxSize(), shift = IntOffset(shift.first * 2, shift.second * 2)) {
@@ -280,7 +294,7 @@ fun cappedFontScale(d: Density): Density = if (d.fontScale <= 1.15f) d else Dens
 val TopStrip = 36.dp
 
 @Composable
-private fun ControlsBar(pager: PagerState, active: Boolean, onSettings: () -> Unit, onApps: () -> Unit, onPage: (Int) -> Unit) {
+private fun ControlsBar(pager: PagerState, panels: List<Panel>, active: Boolean, onSettings: () -> Unit, onApps: () -> Unit, onPage: (Int) -> Unit) {
     val p = LocalLook.current.palette
     val controlsAlpha by animateFloatAsState(if (active) 1f else 0f, tween(400), label = "controls")
     val dotsAlpha by animateFloatAsState(if (active) 1f else 0.45f, tween(400), label = "dots")
@@ -289,11 +303,11 @@ private fun ControlsBar(pager: PagerState, active: Boolean, onSettings: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(112.dp).padding(start = 8.dp).alpha(controlsAlpha)) {
-            DeskText(Panel.entries[pager.currentPage].title, size = 13.sp, color = p.subtext, maxLines = 1)
+            DeskText((panels.getOrNull(pager.currentPage) ?: Panel.HOME).title, size = 13.sp, color = p.subtext, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.alpha(dotsAlpha), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Panel.entries.forEachIndexed { i, panel ->
+            panels.forEachIndexed { i, panel ->
                 val selected = i == pager.currentPage
                 Box(
                     Modifier.size(28.dp).clip(CircleShape)

@@ -8,9 +8,12 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 enum class Species(val label: String, val blurb: String) {
-    CAT("Cat", "Curious, cuddly, loves a sunny spot"),
-    FOX("Fox", "Clever and playful, always up to something"),
-    RED_PANDA("Red panda", "Sleepy, sweet, and very fluffy"),
+    CAT("Cat", "Curious and cuddly"),
+    FOX("Fox", "Clever and playful"),
+    RED_PANDA("Red panda", "Sleepy and very fluffy"),
+    SHIBA("Shiba", "Loyal and bouncy"),
+    BUNNY("Bunny", "Gentle and calm"),
+    RACCOON("Raccoon", "Nosy and clever"),
 }
 
 enum class LifeStage(val label: String) { BABY("Baby"), YOUNG("Young"), GROWN("Grown-up") }
@@ -204,6 +207,16 @@ object PetEngine {
     fun adopt(species: Species, name: String, now: Instant): PetState =
         PetState(adopted = true, species = species, name = name.trim().ifBlank { species.label }, adoptedAt = now.toEpochMilli(),
             lastInteractionAt = now.toEpochMilli(), lastDecayAt = now.toEpochMilli(), coins = 30)
+
+    /**
+     * Swaps the pet for a new one. The new pet starts as a baby at level 1; everything the
+     * person earned stays: coins, items (and what is worn), badges, streaks and lifetime counts.
+     */
+    fun changePet(s: PetState, species: Species, name: String, now: Instant): PetState =
+        s.copy(
+            adopted = true, species = species, name = name.trim().ifBlank { species.label }, xp = 0,
+            happiness = 75f, adoptedAt = now.toEpochMilli(), lastInteractionAt = now.toEpochMilli(), lastDecayAt = now.toEpochMilli(),
+        )
 
     /** Lets happiness drift down while ignored; never below the floor, never "dies". */
     fun decay(s: PetState, now: Instant): PetState {

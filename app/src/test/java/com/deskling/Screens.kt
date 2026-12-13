@@ -1,5 +1,6 @@
 package com.deskling
 
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
@@ -97,6 +98,8 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         val settings: Boolean = false,
         val firstRun: Boolean = false,
         val ringing: Boolean = false,
+        val hidden: Set<String> = emptySet(),
+        val use24h: Boolean = true,
     )
 
     @Before fun tz() {
@@ -113,6 +116,7 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             it.copy(
                 themeId = s.theme, firstRunDone = !s.firstRun, place = Place("London", 51.5072, -0.1276, "England", "United Kingdom", "Europe/London"),
                 icsLinks = listOf("https://calendar.invalid/basic.ics"), worldClocks = listOf("America/New_York", "Asia/Kolkata", "Asia/Tokyo"),
+                hiddenPanels = s.hidden, use24h = s.use24h,
             )
         }
         val base = now.toEpochSecond() - now.toEpochSecond() % 900
@@ -208,6 +212,13 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             Shot("13_focus", panel = Panel.FOCUS, theme = "aurora"),
             Shot("14_alarms", panel = Panel.ALARMS, theme = "paper"),
             Shot("15_photos", panel = Panel.PHOTOS, theme = "neon"),
+            Shot("23_pet_shiba", panel = Panel.PET, species = Species.SHIBA, xp = 900, equip = mapOf(Slot.NECK to "bandana")),
+            Shot("24_pet_bunny", panel = Panel.PET, species = Species.BUNNY, xp = 120, backdrop = "sunny_loft"),
+            Shot("25_pet_raccoon", panel = Panel.PET, species = Species.RACCOON, xp = 4000, backdrop = "forest_cabin", lux = 30f, hour = 20, minute = 30, condition = 71),
+            Shot("26_change_pet", settings = true, tap = "Desk pet>Change pet…"),
+            Shot("27_change_pet_confirm", settings = true, tap = "Desk pet>Change pet…>Continue"),
+            Shot("28_settings_panels", settings = true, tap = "Panels", hidden = setOf("PHOTOS")),
+            Shot("29_home_sky", theme = "minimal", hidden = setOf("PHOTOS"), tap = "~glance3", use24h = false, hour = 16, minute = 21),
         )
         val only = System.getProperty("shots")?.takeIf { it.isNotBlank() }?.split(',')?.toSet()
         var current by mutableStateOf<Shot?>(null)
@@ -231,7 +242,12 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             seed(app, s)
             current = s
             compose.waitForIdle()
-            s.tap?.let { compose.onAllNodesWithText(it).onFirst().performClick() }
+            s.tap?.split('>')?.forEach { t ->
+                if (t.startsWith("~glance")) repeat(t.removePrefix("~glance").toInt()) {
+                    compose.onNodeWithTag("glance").performTouchInput { swipeLeft() }; compose.waitForIdle()
+                } else compose.onAllNodesWithText(t).onFirst().also { n -> runCatching { n.performScrollTo() } }.performClick()
+                compose.waitForIdle()
+            }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(1500)
             compose.waitForIdle()

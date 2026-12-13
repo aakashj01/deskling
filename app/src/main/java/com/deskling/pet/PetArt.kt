@@ -74,7 +74,28 @@ private fun coat(s: Species) = when (s) {
         innerEar = Color(0xFF3A1A10), nose = Color(0xFF231511), iris = Color(0xFF6B3B22), irisRim = Color(0xFF2B160C),
         pawsDark = true, slitPupil = false,
     )
+    Species.SHIBA -> Coat(
+        base = Color(0xFFDB8C48), shade = Color(0xFFAA6127), light = Color(0xFFFFF4E6), dark = Color(0xFF6E4020),
+        innerEar = Color(0xFFFFE2CC), nose = Color(0xFF2A1E1B), iris = Color(0xFF7A4A22), irisRim = Color(0xFF3A2010),
+        pawsDark = false, slitPupil = false,
+    )
+    Species.BUNNY -> Coat(
+        base = Color(0xFFC4B6A9), shade = Color(0xFF8F8277), light = Color(0xFFFFFBF6), dark = Color(0xFF6F635A),
+        innerEar = Color(0xFFF5B5BE), nose = Color(0xFFE48C9A), iris = Color(0xFF5A3A2A), irisRim = Color(0xFF241510),
+        pawsDark = false, slitPupil = false,
+    )
+    Species.RACCOON -> Coat(
+        base = Color(0xFF9C978F), shade = Color(0xFF68635C), light = Color(0xFFF4F2EE), dark = Color(0xFF2E2A27),
+        innerEar = Color(0xFF4A4542), nose = Color(0xFF1E1A19), iris = Color(0xFF6B4A30), irisRim = Color(0xFF2A1A10),
+        pawsDark = true, slitPupil = false,
+    )
 }
+
+/** Species drawn with the long, pointed fox-style face. */
+private fun Species.pointyFace() = this == Species.FOX || this == Species.SHIBA
+
+/** Species with rounded ears instead of pointed ones. */
+private fun Species.roundEars() = this == Species.RED_PANDA || this == Species.RACCOON || this == Species.BUNNY
 
 private data class Proportions(val scale: Float, val head: Float, val eye: Float)
 
@@ -248,7 +269,8 @@ private fun DrawScope.drawTail(f: PetFrame, c: Coat, u: Float, root: Offset, sit
     val sway = f.tail * 0.08f * u
     val path = Path().apply {
         moveTo(root.x, root.y)
-        if (sitting) cubicTo(root.x + 0.22f * u, root.y + 0.02f * u, root.x + 0.3f * u + sway, root.y - 0.18f * u, root.x + 0.18f * u + sway * 1.6f, root.y - 0.36f * u)
+        if (sitting && f.species == Species.SHIBA) cubicTo(root.x + 0.2f * u, root.y - 0.04f * u, root.x + 0.3f * u + sway, root.y - 0.34f * u, root.x + 0.07f * u + sway, root.y - 0.33f * u)
+        else if (sitting) cubicTo(root.x + 0.22f * u, root.y + 0.02f * u, root.x + 0.3f * u + sway, root.y - 0.18f * u, root.x + 0.18f * u + sway * 1.6f, root.y - 0.36f * u)
         else cubicTo(root.x + 0.18f * u, root.y, root.x + 0.3f * u + sway, root.y - 0.06f * u, root.x + 0.34f * u + sway * 1.3f, root.y - 0.2f * u)
     }
     tailAlong(path, f, c, u, sitting)
@@ -257,6 +279,17 @@ private fun DrawScope.drawTail(f: PetFrame, c: Coat, u: Float, root: Offset, sit
 private fun DrawScope.tailAlong(path: Path, f: PetFrame, c: Coat, u: Float, sitting: Boolean) {
     val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
     val len = measure.length
+    if (f.species == Species.BUNNY) { // a round cotton tail, no long tail
+        val p = measure.getPosition(len * 0.1f)
+        val r = 0.075f * u
+        drawCircle(Brush.radialGradient(listOf(Color.White, c.light, lerp(c.light, c.shade, 0.35f)), Offset(p.x - r * 0.3f, p.y - r * 0.3f), r * 1.4f), r, p)
+        val rnd = Random(11)
+        repeat(18) {
+            val a = rnd.nextFloat() * 2 * PI.toFloat()
+            drawLine(c.light.copy(alpha = 0.8f), p + Offset(cos(a) * r * 0.8f, sin(a) * r * 0.8f), p + Offset(cos(a) * r * 1.2f, sin(a) * r * 1.2f), 0.01f * u, StrokeCap.Round)
+        }
+        return
+    }
     val n = 26
     for (i in 0..n) {
         val t = i / n.toFloat()
@@ -265,11 +298,17 @@ private fun DrawScope.tailAlong(path: Path, f: PetFrame, c: Coat, u: Float, sitt
             Species.CAT -> 0.042f * u * (1f - 0.25f * t)
             Species.FOX -> 0.05f * u + 0.07f * u * sin(PI * (0.15 + t * 0.85)).toFloat()
             Species.RED_PANDA -> 0.065f * u * (1f - 0.15f * t)
+            Species.SHIBA -> 0.055f * u * (1f - 0.1f * t)
+            Species.RACCOON -> 0.06f * u * (1f - 0.2f * t)
+            Species.BUNNY -> 0f
         }
         val color = when (f.species) {
             Species.CAT -> if (((t * 6).toInt()) % 2 == 1) c.dark else c.base
             Species.FOX -> if (t > 0.82f) c.light else c.base
             Species.RED_PANDA -> if (((t * 7).toInt()) % 2 == 1) Color(0xFFE9A673) else c.base
+            Species.SHIBA -> if (t > 0.7f) c.light else c.base
+            Species.RACCOON -> if (t > 0.88f || ((t * 7).toInt()) % 2 == 1) c.dark else c.base
+            Species.BUNNY -> c.light
         }
         drawCircle(Brush.radialGradient(listOf(lerp(color, Color.White, 0.12f), color, lerp(color, Color.Black, 0.18f)), Offset(p.x - r * 0.3f, p.y - r * 0.3f), r * 1.3f), r, p)
     }
@@ -279,7 +318,7 @@ private fun DrawScope.tailAlong(path: Path, f: PetFrame, c: Coat, u: Float, sitt
         repeat(14) {
             val a = rnd.nextFloat() * 2 * PI.toFloat()
             val r = 0.06f * u
-            drawLine((if (f.species == Species.FOX) c.light else c.dark).copy(alpha = 0.5f), tip, tip + Offset(cos(a) * r, sin(a) * r), 0.012f * u, StrokeCap.Round)
+            drawLine((if (f.species == Species.FOX || f.species == Species.SHIBA) c.light else c.dark).copy(alpha = 0.5f), tip, tip + Offset(cos(a) * r, sin(a) * r), 0.012f * u, StrokeCap.Round)
         }
     }
 }
@@ -290,7 +329,7 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
     rotate(f.tilt * 9f, Offset(hx, hy + r * 0.6f)) {
         drawEars(f, c, hx, hy, r)
         // cheek fluff
-        if (f.species != Species.FOX) {
+        if (!f.species.pointyFace()) {
             for (side in listOf(-1f, 1f)) {
                 val tuft = Path().apply {
                     moveTo(hx + side * r * 0.75f, hy - r * 0.1f)
@@ -300,11 +339,11 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
                     lineTo(hx + side * r * 0.6f, hy + r * 0.62f)
                     close()
                 }
-                drawPath(tuft, if (f.species == Species.RED_PANDA) c.light else c.base)
+                drawPath(tuft, if (f.species == Species.RED_PANDA || f.species == Species.RACCOON) c.light else c.base)
             }
         }
         val headPath = Path().apply {
-            if (f.species == Species.FOX) {
+            if (f.species.pointyFace()) {
                 moveTo(hx - r * 1.05f, hy - r * 0.15f)
                 cubicTo(hx - r * 1.0f, hy - r * 1.0f, hx + r * 1.0f, hy - r * 1.0f, hx + r * 1.05f, hy - r * 0.15f)
                 cubicTo(hx + r * 1.15f, hy + r * 0.35f, hx + r * 0.35f, hy + r * 0.9f, hx, hy + r * 0.92f)
@@ -317,7 +356,7 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
 
         // species markings
         when (f.species) {
-            Species.FOX -> {
+            Species.FOX, Species.SHIBA -> {
                 val muzzle = Path().apply {
                     moveTo(hx - r * 0.95f, hy + r * 0.05f)
                     cubicTo(hx - r * 0.5f, hy - r * 0.05f, hx - r * 0.25f, hy + r * 0.1f, hx, hy + r * 0.18f)
@@ -327,6 +366,32 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
                     close()
                 }
                 drawPath(muzzle, Brush.verticalGradient(listOf(c.light, lerp(c.light, c.base, 0.15f)), hy, hy + r))
+                if (f.species == Species.SHIBA) {
+                    for (side in listOf(-1f, 1f)) { // cream eyebrow spots
+                        drawOval(c.light, Offset(hx + side * r * 0.4f - r * 0.12f, hy - r * 0.5f), Size(r * 0.24f, r * 0.16f))
+                    }
+                    // a rounder dog snout
+                    drawOval(Brush.radialGradient(listOf(Color.White, c.light), Offset(hx, hy + r * 0.3f), r * 0.5f), Offset(hx - r * 0.36f, hy + r * 0.1f), Size(r * 0.72f, r * 0.5f))
+                }
+            }
+            Species.BUNNY -> {
+                drawOval(c.light.copy(alpha = 0.95f), Offset(hx - r * 0.45f, hy + r * 0.08f), Size(r * 0.9f, r * 0.66f))
+                drawOval(c.light.copy(alpha = 0.6f), Offset(hx - r * 0.12f, hy - r * 0.85f), Size(r * 0.24f, r * 0.7f)) // blaze
+            }
+            Species.RACCOON -> {
+                drawOval(c.light, Offset(hx - r * 0.5f, hy + r * 0.1f), Size(r * 1.0f, r * 0.74f))
+                for (side in listOf(-1f, 1f)) drawOval(c.light, Offset(hx + side * r * 0.42f - r * 0.26f, hy - r * 0.62f), Size(r * 0.52f, r * 0.24f))
+                // the bandit mask
+                val mask = Path().apply {
+                    moveTo(hx - r * 0.95f, hy - r * 0.02f)
+                    cubicTo(hx - r * 0.85f, hy - r * 0.42f, hx - r * 0.2f, hy - r * 0.36f, hx, hy - r * 0.18f)
+                    cubicTo(hx + r * 0.2f, hy - r * 0.36f, hx + r * 0.85f, hy - r * 0.42f, hx + r * 0.95f, hy - r * 0.02f)
+                    cubicTo(hx + r * 0.8f, hy + r * 0.3f, hx + r * 0.3f, hy + r * 0.28f, hx, hy + r * 0.12f)
+                    cubicTo(hx - r * 0.3f, hy + r * 0.28f, hx - r * 0.8f, hy + r * 0.3f, hx - r * 0.95f, hy - r * 0.02f)
+                    close()
+                }
+                drawPath(mask, Brush.verticalGradient(listOf(c.dark, lerp(c.dark, c.shade, 0.4f)), hy - r * 0.4f, hy + r * 0.3f))
+                drawLine(c.dark.copy(alpha = 0.7f), Offset(hx, hy - r * 0.8f), Offset(hx, hy - r * 0.2f), r * 0.1f, StrokeCap.Round)
             }
             Species.RED_PANDA -> {
                 drawOval(c.light, Offset(hx - r * 0.55f, hy + r * 0.12f), Size(r * 1.1f, r * 0.72f))
@@ -365,7 +430,16 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
         }
         drawPath(nose, Brush.verticalGradient(listOf(lerp(c.nose, Color.White, 0.25f), c.nose), ny - r * 0.05f, ny + r * 0.1f))
         val mouthColor = Color(0xFF3A2420)
-        if (f.mouthOpen > 0.05f) {
+        if (f.species == Species.SHIBA && (f.happyEyes || f.blink < 0.85f)) {
+            // a happy dog pants: a little pink tongue
+            val tongue = Path().apply {
+                moveTo(hx - r * 0.09f, ny + r * 0.14f)
+                cubicTo(hx - r * 0.1f, ny + r * 0.36f, hx + r * 0.1f, ny + r * 0.36f, hx + r * 0.09f, ny + r * 0.14f)
+                close()
+            }
+            drawPath(tongue, Brush.verticalGradient(listOf(Color(0xFFF27A8A), Color(0xFFE0566B)), ny + r * 0.14f, ny + r * 0.34f))
+            drawLine(Color(0xFFC9475B), Offset(hx, ny + r * 0.17f), Offset(hx, ny + r * 0.27f), r * 0.02f, StrokeCap.Round)
+        } else if (f.mouthOpen > 0.05f) {
             drawOval(Color(0xFF7A2E2E), Offset(hx - r * 0.1f, ny + r * 0.1f), Size(r * 0.2f, r * 0.2f * f.mouthOpen + r * 0.04f))
             drawOval(Color(0xFFFF8E9E), Offset(hx - r * 0.06f, ny + r * 0.14f + r * 0.1f * f.mouthOpen), Size(r * 0.12f, r * 0.08f))
         }
@@ -375,7 +449,7 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
             quadraticTo(hx + r * 0.08f, ny + r * 0.2f, hx + r * 0.17f, ny + r * 0.12f)
         }
         drawPath(m, mouthColor, style = Stroke(r * 0.035f, cap = StrokeCap.Round))
-        if (f.species == Species.CAT || f.species == Species.RED_PANDA) {
+        if (!f.species.pointyFace()) {
             for (side in listOf(-1f, 1f)) for (k in -1..1) {
                 drawLine(Color.White.copy(alpha = 0.75f), Offset(hx + side * r * 0.3f, ny + r * 0.08f + k * r * 0.06f),
                     Offset(hx + side * r * 1.15f, ny + r * 0.02f + k * r * 0.14f), r * 0.018f, StrokeCap.Round)
@@ -387,15 +461,19 @@ private fun DrawScope.drawHead(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
 }
 
 private fun DrawScope.drawEars(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Float) {
-    val (h, w) = when (f.species) { Species.CAT -> 0.75f to 0.5f; Species.FOX -> 1.05f to 0.6f; Species.RED_PANDA -> 0.55f to 0.55f }
+    val (h, w) = when (f.species) {
+        Species.CAT -> 0.75f to 0.5f; Species.FOX -> 1.05f to 0.6f; Species.RED_PANDA -> 0.55f to 0.55f
+        Species.SHIBA -> 0.72f to 0.62f; Species.BUNNY -> 1.3f to 0.44f; Species.RACCOON -> 0.5f to 0.5f
+    }
+    val splay = if (f.species == Species.BUNNY) 10f else 18f
     for (side in listOf(-1f, 1f)) {
         val twitch = if (side > 0) f.earTwitch * 12f else 0f
         val bx = hx + side * r * 0.62f
         val by = hy - r * 0.55f
-        rotate(side * 18f + twitch, Offset(bx, by)) {
+        rotate(side * splay + twitch, Offset(bx, by)) {
             val outer = Path().apply {
                 moveTo(bx - r * w / 2, by + r * 0.15f)
-                if (f.species == Species.RED_PANDA) {
+                if (f.species.roundEars()) {
                     cubicTo(bx - r * w / 2, by - r * h, bx + r * w / 2, by - r * h, bx + r * w / 2, by + r * 0.15f)
                 } else {
                     quadraticTo(bx - r * w * 0.15f, by - r * h * 0.6f, bx, by - r * h)
@@ -403,7 +481,7 @@ private fun DrawScope.drawEars(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
                 }
                 close()
             }
-            val outerColor = if (f.species == Species.RED_PANDA) c.light else c.base
+            val outerColor = if (f.species == Species.RED_PANDA || f.species == Species.RACCOON) c.light else c.base
             drawPath(outer, Brush.verticalGradient(listOf(outerColor, c.shade), by - r * h, by + r * 0.2f))
             if (f.species == Species.FOX) { // dark tips
                 val tip = Path().apply {
@@ -414,7 +492,7 @@ private fun DrawScope.drawEars(f: PetFrame, c: Coat, hx: Float, hy: Float, r: Fl
             }
             val inner = Path().apply {
                 moveTo(bx - r * w * 0.28f, by + r * 0.1f)
-                if (f.species == Species.RED_PANDA) cubicTo(bx - r * w * 0.3f, by - r * h * 0.7f, bx + r * w * 0.3f, by - r * h * 0.7f, bx + r * w * 0.28f, by + r * 0.1f)
+                if (f.species.roundEars()) cubicTo(bx - r * w * 0.3f, by - r * h * 0.7f, bx + r * w * 0.3f, by - r * h * 0.7f, bx + r * w * 0.28f, by + r * 0.1f)
                 else { quadraticTo(bx - r * w * 0.08f, by - r * h * 0.45f, bx, by - r * h * 0.72f); quadraticTo(bx + r * w * 0.08f, by - r * h * 0.45f, bx + r * w * 0.28f, by + r * 0.1f) }
                 close()
             }

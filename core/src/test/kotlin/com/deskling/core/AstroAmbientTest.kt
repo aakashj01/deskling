@@ -69,9 +69,30 @@ class AstroAmbientTest {
 
     @Test fun autoUsesLightWhenAvailableAndNeverSkipsNight() {
         val s = Schedule()
-        assertEquals(AmbientMode.DAY, AmbientLogic.decide(NightTrigger.AUTO, 300f, AmbientMode.DAY, LocalTime.of(23, 30), null, null, s))
-        assertEquals(AmbientMode.NIGHT, AmbientLogic.decide(NightTrigger.AUTO, null, AmbientMode.DAY, LocalTime.of(23, 30), null, null, s))
-        assertEquals(AmbientMode.EVENING, AmbientLogic.decide(NightTrigger.NEVER, 0f, AmbientMode.DAY, LocalTime.of(23, 30), null, null, s))
+        val rise = LocalTime.of(7, 4); val set = LocalTime.of(17, 25)
+        // Bright room after sunset: evening look, never night.
+        assertEquals(AmbientMode.EVENING, AmbientLogic.decide(NightTrigger.AUTO, 300f, AmbientMode.DAY, LocalTime.of(23, 30), rise, set, s))
+        // No sensor: bedtime decides night.
+        assertEquals(AmbientMode.NIGHT, AmbientLogic.decide(NightTrigger.AUTO, null, AmbientMode.DAY, LocalTime.of(23, 30), rise, set, s))
+        assertEquals(AmbientMode.EVENING, AmbientLogic.decide(NightTrigger.NEVER, 0f, AmbientMode.DAY, LocalTime.of(23, 30), rise, set, s))
+        // Evening look switched off: day look until night.
+        assertEquals(AmbientMode.DAY, AmbientLogic.decide(NightTrigger.AUTO, 300f, AmbientMode.DAY, LocalTime.of(21, 0), rise, set, s, eveningLook = false))
+        assertEquals(AmbientMode.NIGHT, AmbientLogic.decide(NightTrigger.AUTO, 1f, AmbientMode.DAY, LocalTime.of(21, 0), rise, set, s, eveningLook = false))
+    }
+
+    /** The bug seen on a desk at 4:21 pm: a dim afternoon room must keep the day look. */
+    @Test fun dimAfternoonRoomStaysDay() {
+        val s = Schedule()
+        val rise = LocalTime.of(7, 4); val set = LocalTime.of(17, 25)
+        var m = AmbientMode.DAY
+        for (lux in listOf(120f, 45f, 20f, 8f, 60f, 30f)) {
+            m = AmbientLogic.decide(NightTrigger.AUTO, lux, m, LocalTime.of(16, 21), rise, set, s)
+            assertEquals(AmbientMode.DAY, m)
+        }
+        // Lights off: night, and it stays until the room is clearly lit again.
+        m = AmbientLogic.decide(NightTrigger.AUTO, 1f, m, LocalTime.of(16, 21), rise, set, s); assertEquals(AmbientMode.NIGHT, m)
+        m = AmbientLogic.decide(NightTrigger.AUTO, 6f, m, LocalTime.of(16, 21), rise, set, s); assertEquals(AmbientMode.NIGHT, m)
+        m = AmbientLogic.decide(NightTrigger.AUTO, 40f, m, LocalTime.of(16, 21), rise, set, s); assertEquals(AmbientMode.DAY, m)
     }
 
     @Test fun brightnessFollowsLightWithinBounds() {

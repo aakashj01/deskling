@@ -66,6 +66,23 @@ object AmbientLogic {
         if (start <= end) !t.isBefore(start) && t.isBefore(end)
         else !t.isBefore(start) || t.isBefore(end)
 
+    /** True while the room is dark enough for night mode, with hysteresis. */
+    fun isDark(lux: Float, wasNight: Boolean): Boolean =
+        if (wasNight) lux < NIGHT_EXIT_LUX else lux < NIGHT_ENTER_LUX
+
+    /** Day between sunrise and sunset, evening otherwise. */
+    fun modeFromSun(now: LocalTime, sunrise: LocalTime?, sunset: LocalTime?): AmbientMode {
+        val rise = sunrise ?: LocalTime.of(7, 0)
+        val set = sunset ?: LocalTime.of(19, 0)
+        return if (!now.isBefore(rise) && now.isBefore(set)) AmbientMode.DAY else AmbientMode.EVENING
+    }
+
+    /**
+     * Picks the mode. Day and evening always follow the sun, so a cloud or a shadow can never
+     * turn the screen to its evening look in the afternoon. The room light only decides night
+     * (lights off), and brightness keeps following the room smoothly in every mode.
+     * With [eveningLook] off, the day look stays on until night.
+     */
     fun decide(
         trigger: NightTrigger,
         lux: Float?,
@@ -74,13 +91,16 @@ object AmbientLogic {
         sunrise: LocalTime?,
         sunset: LocalTime?,
         schedule: Schedule,
+        eveningLook: Boolean = true,
     ): AmbientMode {
-        val clockMode = modeFromClock(now, sunrise, sunset, schedule)
-        return when (trigger) {
-            NightTrigger.NEVER -> if (clockMode == AmbientMode.NIGHT) AmbientMode.EVENING else clockMode
-            NightTrigger.SCHEDULE -> clockMode
-            NightTrigger.AUTO -> if (lux == null) clockMode else modeFromLight(lux, previous)
+        val sun = modeFromSun(now, sunrise, sunset).let { if (!eveningLook) AmbientMode.DAY else it }
+        val night = when (trigger) {
+            NightTrigger.NEVER -> false
+            NightTrigger.SCHEDULE -> inWindow(now, schedule.bedtime, schedule.wakeTime)
+            NightTrigger.AUTO -> if (lux == null) inWindow(now, schedule.bedtime, schedule.wakeTime)
+                else isDark(lux, previous == AmbientMode.NIGHT)
         }
+        return if (night) AmbientMode.NIGHT else sun
     }
 
     /**

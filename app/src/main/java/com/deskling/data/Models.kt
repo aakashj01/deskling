@@ -21,6 +21,8 @@ data class Settings(
     val nightBrightness: Float = 0.01f,
     val nightTrigger: NightTrigger = NightTrigger.AUTO,
     val nightStyle: NightStyle = NightStyle.RED,
+    /** Switch to the theme's softer evening colours between sunset and sunrise. */
+    val eveningLook: Boolean = true,
     val bedtime: String = "22:30",
     val wakeTime: String = "06:30",
     val burnInShift: Boolean = true,
@@ -48,6 +50,8 @@ data class Settings(
     val focusSound: String = "rain",
     val soundVolume: Float = 0.5f,
     val firstRunDone: Boolean = false,
+    /** Panels left out of the swipe order, by name ("PHOTOS"). Home is always shown. */
+    val hiddenPanels: Set<String> = emptySet(),
 )
 
 /** A note drawn with a finger: strokes of points in 0..1 coordinates. */
