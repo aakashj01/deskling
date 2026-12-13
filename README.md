@@ -1,0 +1,83 @@
+# Deskling
+
+Deskling turns a spare Android phone into a desk display that stays plugged in all day. It shows a clock, your calendar, the weather, a photo slideshow, a focus timer and alarms, and it has a small desk pet that grows when you get things done.
+
+It never asks for the camera, the microphone or your location. The full permission list is under [Privacy](#privacy).
+
+![Deskling screens](docs/deskling-overview.png)
+
+## Install
+
+1. Copy the APK to the phone and open it. Use the `Deskling-1.0.apk` file shared with you, or build your own (see [Building from source](#building-from-source)). Android will ask you to allow installs from that source; allow it.
+2. Open Deskling. The welcome card offers to set up weather and calendar.
+3. In **Settings → Desk setup**, tap **Choose home screen** and pick Deskling. After that, the phone starts in Deskling and the Home button brings you back to it. You can switch back the same way at any time. **All apps** in the same section opens your other apps.
+4. On Android 13 and later, the Alarms panel asks for notification permission. On Android 14 and later it also asks for the full-screen alarm permission. Grant both, or alarms can't wake the screen.
+
+The APK is signed with a debug key. That's fine for installing on your own phone, but it can't go on the Play Store as it is.
+
+## What's on each panel
+
+Swipe sideways to move between panels. If you wave a hand over the top of the phone, it flips to the next one. At night, a wave brings the normal display back for 20 seconds. After a few minutes untouched, Deskling goes back to Home on its own; you can change the delay in Settings → Light & night.
+
+| Panel | What it does |
+|---|---|
+| **Home** | Big clock in the theme's style, date, weather with a "rain in N min" countdown, next calendar event, next alarm, and a bar showing today's busy and free time. The card on the right rotates through world clocks, countdowns, a sticky note you draw with your finger, and sky info (moon phase, sunrise and sunset, and how far through the day, week and year you are). |
+| **Pet** | Your desk pet in its room. Stroke it, give it treats, play fetch, and visit the shop and the badge wall. |
+| **Calendar** | Month grid and an agenda covering two weeks. It reads the phone's own calendars, or private iCal links you paste in. |
+| **Photos** | Slideshow from a folder or from photos you pick. It pans slowly over photos that fit the screen and sets the others on a blurred copy of themselves. Tap the left or right edge to go back or forward, and the middle for controls. |
+| **Focus** | Pomodoro-style timer (15/3, 25/5, 45/10 or 60/10), optional background sound (rain, ocean, fireplace, two kinds of noise) and a weekly chart. |
+| **Alarms** | Repeating or one-off alarms. Each one can have a sunrise glow that warms the screen for 15 minutes beforehand, and a gentle volume that starts soft. Snooze by waving. |
+
+## Light, night and themes
+
+- **Brightness** follows the phone's light sensor, between the dimmest and brightest levels you set.
+- **Evening and night** are worked out from the room light, or from bedtime and wake times if you prefer a schedule. At night the screen shows a dim red clock on black, or a dimmed version of your theme if you choose that instead.
+- **Burn-in.** Everything shifts by a few pixels each minute to protect the screen.
+- **Themes:** Aurora, Minimal, Flip, Neon, Paper and Terminal. Each has its own fonts and clock face, plus a day and an evening palette.
+
+## The desk pet
+
+Choose a cat, a fox or a red panda and give it a name. It grows from baby to young at level 5 and to grown-up at level 12.
+
+| You… | It gets |
+|---|---|
+| Finish a focus session | 2 XP per minute, plus coins |
+| Get up at the first alarm (tap "I'm up") | 30 XP and 15 coins |
+| Come back on consecutive days | Daily streak bonus in coins |
+| Stroke it, give treats, play | A little XP each day, and it gets happier |
+
+Coins buy hats, glasses, neckwear, toys, beds and rooms in the shop. Some items unlock at higher levels. There are 12 badges to earn.
+
+The pet never gets sick, never dies and never makes you feel guilty. If you're away its happiness drifts down slowly, but it stops at a floor, and the pet is simply pleased to see you when you're back.
+
+## Privacy
+
+Deskling asks for:
+
+- **Internet:** weather from Open-Meteo, plus any iCal links you add.
+- **Calendar (read only):** only if you turn on phone calendars.
+- **Notifications, exact alarms, full-screen intent, vibration, wake lock, foreground service, boot completed:** so alarms ring reliably and come back after a restart.
+
+It does not ask for the camera, microphone, location, contacts or storage. You choose your city by searching for it, and photos come only from folders or files you pick. The only data that leaves the phone is the weather request, which contains your city's coordinates, and the fetches of your iCal links. Nothing else is sent anywhere.
+
+## Tips for a phone that's always plugged in
+
+- If your phone has a charge limit setting ("Protect battery", "Adaptive charging", "Charge to 80%"), turn it on. **Settings → Desk setup → Battery guard** shows the current charge and links to the phone's battery page.
+- Turn off the phone's own screen timeout for while it's charging (Developer options → Stay awake), or simply leave it as the home screen. Deskling keeps the screen on while it's in front.
+- A phone stand that holds it in landscape works best. Portrait works too.
+
+## Building from source
+
+Requires JDK 17 and the Android SDK (compile SDK 36).
+
+```
+./gradlew :core:test                 # logic tests (40)
+./gradlew :app:assembleRelease       # app/build/outputs/apk/release/app-release.apk
+./gradlew :app:recordRoborazziDebug  # renders the screenshots in app/screenshots/
+```
+
+The project has two modules. `core` is plain Kotlin and holds the logic that can be tested without Android: the pet engine, calendar and iCal parsing, light-to-mode rules, astronomy and weather parsing. `app` is the Jetpack Compose app.
+
+## Credits
+
+Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed CC BY 4.0. Fonts (Bebas Neue, Fraunces, Inter, JetBrains Mono, Orbitron, Space Grotesk) are under the SIL Open Font License 1.1; their license texts are in [`licenses/fonts/`](licenses/fonts/). The pet and room art is drawn in code.

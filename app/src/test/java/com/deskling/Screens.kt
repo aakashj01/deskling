@@ -1,0 +1,194 @@
+package com.deskling
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.deskling.core.Alarm
+import com.deskling.core.CalEvent
+import com.deskling.core.Countdown
+import com.deskling.core.CurrentWeather
+import com.deskling.core.DayPoint
+import com.deskling.core.FocusEntry
+import com.deskling.core.HourPoint
+import com.deskling.core.PetEngine
+import com.deskling.core.Place
+import com.deskling.core.RainPoint
+import com.deskling.core.Slot
+import com.deskling.core.Species
+import com.deskling.core.WeatherSnapshot
+import com.deskling.data.StickyNote
+import com.deskling.alarm.AlarmScreen
+import com.deskling.core.AmbientMode
+import com.deskling.ui.DeskApp
+import com.deskling.ui.theme.DeskLook
+import com.deskling.ui.theme.LocalLook
+import com.deskling.ui.theme.Themes
+import com.deskling.ui.Panel
+import com.deskling.ui.components.DeskClock
+import com.deskling.ui.components.LocalDeskClock
+import com.deskling.ui.components.LocalStillFrames
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.TimeZone
+
+/** Renders every screen with realistic sample data so the look can be checked without a phone. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w915dp-h411dp-land-xhdpi")
+class Screens {
+    @get:Rule val compose = createComposeRule()
+
+    private val zone = ZoneId.of("Europe/London")
+    private val fixed = ZonedDateTime.of(2026, 12, 14, 10, 41, 0, 0, zone)
+
+    data class Shot(
+        val name: String,
+        val theme: String = "aurora",
+        val panel: Panel = Panel.HOME,
+        val lux: Float = 400f,
+        val hour: Int = 10,
+        val minute: Int = 41,
+        val species: Species = Species.FOX,
+        val xp: Long = 820,
+        val adopted: Boolean = true,
+        val condition: Int = 3,
+        val equip: Map<Slot, String> = emptyMap(),
+        val backdrop: String = "cozy_room",
+        /** Text of a button to tap before the capture (opens a sheet or dialog). */
+        val tap: String? = null,
+        val settings: Boolean = false,
+        val firstRun: Boolean = false,
+        val ringing: Boolean = false,
+    )
+
+    @Before fun tz() { TimeZone.setDefault(TimeZone.getTimeZone(zone)) }
+
+    private fun at(h: Int, m: Int) = fixed.withHour(h).withMinute(m)
+
+    private fun seed(app: DesklingApp, s: Shot) = runBlocking {
+        val now = at(s.hour, s.minute)
+        val st = app.stores
+        st.settings.update {
+            it.copy(
+                themeId = s.theme, firstRunDone = !s.firstRun, place = Place("London", 51.5072, -0.1276, "England", "United Kingdom", "Europe/London"),
+                icsLinks = listOf("https://calendar.invalid/basic.ics"), worldClocks = listOf("America/New_York", "Asia/Kolkata", "Asia/Tokyo"),
+            )
+        }
+        val base = now.toEpochSecond() - now.toEpochSecond() % 900
+        st.weather.update {
+            WeatherSnapshot(
+                fetchedAt = now.toInstant().toEpochMilli(), fahrenheit = false,
+                current = CurrentWeather(7.4, 4.8, 81, s.condition, s.hour in 8..16, 14.0),
+                hourly = (0 until 12).map { HourPoint(base + it * 3600L, 7.0 + it * 0.2, if (it == 2) 70 else 10, 3) },
+                daily = listOf(DayPoint(now.toLocalDate().atStartOfDay(zone).toEpochSecond(), 61, 9.2, 3.1,
+                    now.toLocalDate().atTime(8, 1).atZone(zone).toEpochSecond(), now.toLocalDate().atTime(15, 51).atZone(zone).toEpochSecond(), 80, 1.1)),
+                minutely = (0 until 24).map { RainPoint(base + it * 900L, if (it in 3..6) 0.4 else 0.0) },
+            )
+        }
+        val d = now.toLocalDate()
+        fun ev(t: String, h1: Int, m1: Int, h2: Int, m2: Int, day: LocalDate = d) =
+            CalEvent(t, day.atTime(h1, m1).atZone(zone).toInstant().toEpochMilli(), day.atTime(h2, m2).atZone(zone).toInstant().toEpochMilli(), source = "link0")
+        st.events.update {
+            listOf(
+                ev("Standup", 9, 30, 9, 45), ev("Design review", 11, 0, 12, 0), ev("Lunch with Sam", 12, 30, 13, 30),
+                ev("1:1 with Priya", 15, 0, 15, 30), ev("Gym", 18, 0, 19, 0),
+                ev("Dentist", 9, 0, 9, 45, d.plusDays(1)), ev("Sprint planning", 14, 0, 15, 30, d.plusDays(2)),
+                CalEvent("Mum's birthday", d.plusDays(3).atStartOfDay(zone).toInstant().toEpochMilli(), d.plusDays(4).atStartOfDay(zone).toInstant().toEpochMilli(), allDay = true, source = "link0"),
+            )
+        }
+        st.alarms.update { listOf(Alarm(1, 7, 0, setOf(1, 2, 3, 4, 5), label = "Work"), Alarm(2, 9, 30, setOf(6, 7), label = "Weekend", enabled = false), Alarm(3, 6, 15, label = "Flight")) }
+        st.countdowns.update { listOf(Countdown(1, "Lisbon trip", d.plusDays(12).toString()), Countdown(2, "Mum's birthday", d.plusDays(3).toString(), true), Countdown(3, "Launch day", d.plusDays(40).toString())) }
+        st.note.update {
+            StickyNote(listOf(StickyNote.Stroke(0xFF263238.toInt(), listOf(0.1f, 0.3f, 0.2f, 0.25f, 0.3f, 0.35f, 0.4f, 0.28f, 0.5f, 0.32f, 0.6f, 0.26f)),
+                StickyNote.Stroke(0xFFD32F2F.toInt(), listOf(0.15f, 0.6f, 0.45f, 0.62f, 0.75f, 0.58f))))
+        }
+        st.focusLog.update {
+            listOf(1L, 1L, 2L, 3L, 3L, 3L, 0L).flatMapIndexed { i, n -> List(n.toInt()) { FocusEntry(d.minusDays(i.toLong()).atTime(10, 0).atZone(zone).toInstant().toEpochMilli(), 25) } }
+        }
+        st.pet.update {
+            if (!s.adopted) com.deskling.core.PetState() else PetEngine.adopt(s.species, "Biscuit", now.toInstant()).copy(
+                xp = s.xp, coins = 145, streakDays = 6, bestStreak = 9, happiness = 82f,
+                lastInteractionAt = now.minusMinutes(30).toInstant().toEpochMilli(), lastDecayAt = now.toInstant().toEpochMilli(),
+                owned = PetEngine.STARTER_ITEMS + setOf("bandana", "party_hat", "round_glasses", "sunny_loft", "cushion") + s.equip.values + s.backdrop,
+                equipped = PetEngine.STARTER_EQUIPPED + s.equip + (Slot.BACKDROP to s.backdrop),
+                badges = setOf("first_focus", "focus_10", "streak_3", "early_bird"),
+                counters = com.deskling.core.PetCounters(focusSessions = 14, focusMinutes = 350, wokeOnTime = 6, snoozes = 2, pets = 42, treats = 9, plays = 5),
+            )
+        }
+        Thread.sleep(300)
+    }
+
+    @Test fun allScreens() {
+        val app = ApplicationProvider.getApplicationContext<DesklingApp>()
+        val shots = listOf(
+            Shot("01_home_aurora"),
+            Shot("02_home_flip_evening", theme = "flip", lux = 30f, hour = 19, minute = 8, condition = 0),
+            Shot("03_home_neon", theme = "neon", lux = 25f, hour = 21, minute = 15, species = Species.CAT),
+            Shot("04_home_paper", theme = "paper", species = Species.RED_PANDA, condition = 2),
+            Shot("05_home_terminal", theme = "terminal", lux = 40f),
+            Shot("06_home_minimal", theme = "minimal", condition = 61),
+            Shot("07_night_red", lux = 0f, hour = 23, minute = 52),
+            Shot("08_pet_fox", panel = Panel.PET, equip = mapOf(Slot.NECK to "bandana", Slot.HEAD to "party_hat")),
+            Shot("09_pet_cat_loft", panel = Panel.PET, species = Species.CAT, xp = 120, backdrop = "sunny_loft", condition = 61, equip = mapOf(Slot.FACE to "round_glasses")),
+            Shot("10_pet_panda_cabin", panel = Panel.PET, species = Species.RED_PANDA, xp = 4000, backdrop = "forest_cabin", lux = 30f, hour = 20, minute = 30, condition = 71, equip = mapOf(Slot.NECK to "scarf", Slot.HEAD to "beanie")),
+            Shot("11_pet_adopt", panel = Panel.PET, adopted = false),
+            Shot("16_pet_shop", panel = Panel.PET, xp = 900, equip = mapOf(Slot.HEAD to "party_hat"), tap = "Shop"),
+            Shot("17_pet_badges", panel = Panel.PET, tap = "Badges"),
+            Shot("18_alarm_ringing", hour = 7, minute = 0, ringing = true),
+            Shot("19_settings", settings = true),
+            Shot("20_welcome", firstRun = true),
+            Shot("21_alarm_editor", panel = Panel.ALARMS, theme = "paper", tap = "New alarm"),
+            Shot("22_settings_light", settings = true, theme = "neon", lux = 25f, hour = 21, minute = 5, tap = "Light & night"),
+            Shot("12_calendar", panel = Panel.CALENDAR, theme = "minimal"),
+            Shot("13_focus", panel = Panel.FOCUS, theme = "aurora"),
+            Shot("14_alarms", panel = Panel.ALARMS, theme = "paper"),
+            Shot("15_photos", panel = Panel.PHOTOS, theme = "neon"),
+        )
+        val only = System.getProperty("shots")?.takeIf { it.isNotBlank() }?.split(',')?.toSet()
+        var current by mutableStateOf<Shot?>(null)
+        val vm = DeskViewModel(app)
+        compose.setContent {
+            val s = current
+            if (s != null) key(s) {
+                val ms = at(s.hour, s.minute).toInstant().toEpochMilli()
+                CompositionLocalProvider(LocalDeskClock provides DeskClock { ms }, LocalStillFrames provides true) {
+                    if (s.ringing) {
+                        val look = DeskLook(Themes.aurora, AmbientMode.DAY, Themes.aurora.day, true, false, false)
+                        CompositionLocalProvider(LocalLook provides look) {
+                            AlarmScreen("Work", false, 9, app.stores.pet.value, true, {}, {})
+                        }
+                    } else DeskApp(vm, initialPanel = s.panel, luxOverride = s.lux, openSettings = s.settings)
+                }
+            }
+        }
+        for (s in shots) {
+            if (only != null && shots.indexOf(s).let { s.name.substring(0, 2) } !in only) continue
+            seed(app, s)
+            current = s
+            compose.waitForIdle()
+            s.tap?.let { compose.onAllNodesWithText(it).onFirst().performClick() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1500)
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage("screenshots/${s.name}.png")
+        }
+    }
+}

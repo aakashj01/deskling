@@ -1,0 +1,682 @@
+package com.deskling.ui.pet
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cookie
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.SportsBaseball
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.deskling.DeskViewModel
+import com.deskling.core.FocusPhase
+import com.deskling.core.LifeStage
+import com.deskling.core.MoonCalc
+import com.deskling.core.Mood
+import com.deskling.core.MoodContext
+import com.deskling.core.PetEngine
+import com.deskling.core.PetEvent
+import com.deskling.core.PetState
+import com.deskling.core.ShopItem
+import com.deskling.core.Slot
+import com.deskling.core.Species
+import com.deskling.pet.PetAction
+import com.deskling.pet.PetFigure
+import com.deskling.pet.Pose
+import com.deskling.pet.SkyState
+import com.deskling.pet.drawBed
+import com.deskling.pet.drawBowl
+import com.deskling.pet.drawItemIcon
+import com.deskling.pet.drawRoom
+import com.deskling.pet.drawToy
+import com.deskling.pet.poseFor
+import com.deskling.pet.roomLayout
+import com.deskling.ui.Ambient
+import com.deskling.ui.components.DeskSheet
+import com.deskling.ui.components.DeskText
+import com.deskling.ui.components.LocalDeskClock
+import com.deskling.ui.components.ProgressBar
+import com.deskling.ui.components.SectionLabel
+import com.deskling.ui.components.SubText
+import com.deskling.ui.components.rememberLoop
+import com.deskling.ui.components.rememberNow
+import com.deskling.ui.theme.LocalLook
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@Composable
+fun PetPanel(vm: DeskViewModel, ambient: Ambient) {
+    val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
+    if (!pet.adopted) AdoptScreen(vm) else PetHome(vm, ambient, pet)
+}
+
+private enum class Sheet { SHOP, BADGES }
+
+// ----------------------------------------------------------------------------- the pet's room
+
+@Composable
+private fun PetHome(vm: DeskViewModel, ambient: Ambient, pet: PetState) {
+    val weather by vm.stores.weather.flow.collectAsStateWithLifecycle()
+    val focus by vm.stores.focusTimer.flow.collectAsStateWithLifecycle()
+    val clock = LocalDeskClock.current
+    val now = rememberNow(1000)
+    val scope = rememberCoroutineScope()
+
+    var celebrateUntil by remember { mutableLongStateOf(0L) }
+    var awakeUntil by remember { mutableLongStateOf(0L) }
+    var action by remember { mutableStateOf(PetAction.NONE) }
+    var actionKey by remember { mutableIntStateOf(0) }
+    var lookAt by remember { mutableStateOf<Offset?>(null) }
+    var bowlFull by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var lastPetMs by remember { mutableLongStateOf(0L) }
+    val toyFly = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        vm.petResults.collect { r ->
+            if (r.leveledUp || r.newStage != null || r.newBadges.isNotEmpty()) celebrateUntil = clock.nowMs() + 6_000
+        }
+    }
+
+    fun perform(a: PetAction, ms: Long) {
+        action = a
+        actionKey += 1
+        val key = actionKey
+        scope.launch { delay(ms); if (actionKey == key) action = PetAction.NONE }
+    }
+
+    val nowMs = now.toInstant().toEpochMilli()
+    val condition = weather?.condition
+    val isDay = weather?.current?.isDay ?: (now.hour in 7..18)
+    val mood = PetEngine.mood(
+        pet,
+        MoodContext(now.toInstant(), now.zone, ambient.mode, condition, isDay, focus.running && focus.phase == FocusPhase.FOCUS, nowMs < celebrateUntil),
+    )
+    val awake = clock.nowMs() < awakeUntil
+    val sleeping = poseFor(mood, action, awake) == Pose.SLEEP
+
+    fun onTap() {
+        if (mood == Mood.SLEEPING) awakeUntil = clock.nowMs() + 20_000
+        perform(PetAction.HOP, 800)
+        vm.petEvent(PetEvent.Tapped)
+    }
+    fun onStroke() {
+        val t = clock.nowMs()
+        if (mood == Mood.SLEEPING) awakeUntil = t + 20_000
+        perform(PetAction.PURR, 1_600)
+        if (t - lastPetMs > 1_500) { lastPetMs = t; vm.petEvent(PetEvent.Petted) }
+    }
+    fun onTreat() {
+        if (pet.dailyTreats >= PetEngine.DAILY_FREE_TREATS) { vm.petEvent(PetEvent.Treat); return } // the engine explains why
+        awakeUntil = clock.nowMs() + 20_000
+        bowlFull = true
+        perform(PetAction.EAT, 1_800)
+        vm.petEvent(PetEvent.Treat)
+        scope.launch { delay(1_700); bowlFull = false }
+    }
+    fun onPlay() {
+        awakeUntil = clock.nowMs() + 20_000
+        vm.petEvent(PetEvent.Played)
+        scope.launch {
+            toyFly.snapTo(0f)
+            toyFly.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            perform(PetAction.POUNCE, 900)
+            delay(500)
+            toyFly.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val portrait = maxHeight > maxWidth
+        val room: @Composable (Modifier) -> Unit = { m ->
+            Box(m.clip(RoundedCornerShape(28.dp))) {
+                RoomView(
+                    pet = pet, mood = mood, condition = condition, hour = now.hour + now.minute / 60f,
+                    moonPhase = remember(now.toLocalDate()) { MoonCalc.phase(now.toInstant()).phase },
+                    sleeping = sleeping, awake = awake, action = action, actionKey = actionKey,
+                    lookAt = lookAt, onLook = { lookAt = it }, bowlFull = bowlFull, toyFly = toyFly.value,
+                    onTap = ::onTap, onStroke = ::onStroke,
+                )
+            }
+        }
+        val side: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PetSummary(pet, mood)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatChip(Modifier.weight(1f), { CoinGlyph(Modifier.size(18.dp)) }, "${pet.coins}", "coins")
+                    StatChip(Modifier.weight(1f), { Icon(Icons.Rounded.LocalFireDepartment, null, Modifier.size(18.dp), tint = Color(0xFFFF8A3D)) }, "${pet.streakDays}", if (pet.streakDays == 1) "day" else "days")
+                }
+                val treatsLeft = (PetEngine.DAILY_FREE_TREATS - pet.dailyTreats).coerceAtLeast(0)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(Icons.Rounded.Cookie, "Treat", "$treatsLeft left today", Modifier.weight(1f), ::onTreat)
+                    ActionButton(Icons.Rounded.SportsBaseball, "Play", "fetch!", Modifier.weight(1f), ::onPlay)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton(Icons.Rounded.Storefront, "Shop", "hats & rooms", Modifier.weight(1f)) { sheet = Sheet.SHOP }
+                    ActionButton(Icons.Rounded.EmojiEvents, "Badges", "${pet.badges.size} of ${PetEngine.BADGES.size}", Modifier.weight(1f)) { sheet = Sheet.BADGES }
+                }
+            }
+        }
+        if (portrait) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                room(Modifier.fillMaxWidth().weight(1f))
+                side(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                room(Modifier.fillMaxHeight().weight(1f))
+                side(Modifier.width(300.dp).fillMaxHeight())
+            }
+        }
+        when (sheet) {
+            Sheet.SHOP -> ShopSheet(vm, pet) { sheet = null }
+            Sheet.BADGES -> BadgeSheet(pet) { sheet = null }
+            null -> {}
+        }
+    }
+}
+
+@Composable
+private fun RoomView(
+    pet: PetState,
+    mood: Mood,
+    condition: com.deskling.core.Condition?,
+    hour: Float,
+    moonPhase: Double,
+    sleeping: Boolean,
+    awake: Boolean,
+    action: PetAction,
+    actionKey: Int,
+    lookAt: Offset?,
+    onLook: (Offset?) -> Unit,
+    bowlFull: Boolean,
+    toyFly: Float,
+    onTap: () -> Unit,
+    onStroke: () -> Unit,
+) {
+    val backdrop = pet.equipped[Slot.BACKDROP] ?: "cozy_room"
+    val phase by rememberLoop(16_000)
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat()
+        val hPx = constraints.maxHeight.toFloat()
+        val layout = remember(backdrop, wPx, hPx) { roomLayout(backdrop, Rect(0f, 0f, wPx, hPx)) }
+        val bed = layout.bedArea
+        val petRect = if (sleeping) {
+            // Curled up in the bed.
+            val ph = bed.width * 0.62f
+            val bottom = bed.top + bed.height * 0.62f
+            Rect(bed.center.x - ph * 0.75f, bottom - ph, bed.center.x + ph * 0.75f, bottom)
+        } else layout.petArea
+        val toyTarget = Offset(layout.petArea.left + layout.petArea.width * 0.28f, layout.floorY + hPx * 0.1f)
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawRoom(backdrop, SkyState(hour, condition, moonPhase), phase)
+            drawBowl(layout.bowlAt, size.height * 0.075f, bowlFull)
+            drawBed(pet.equipped[Slot.BED] ?: "basket", bed)
+            val toyPos = lerp(layout.toyAt, toyTarget, toyFly) - Offset(0f, sin(toyFly * PI).toFloat() * size.height * 0.14f)
+            drawToy(pet.equipped[Slot.TOY] ?: "yarn", toyPos, size.height * 0.055f, phase)
+        }
+        val currentTap by androidx.compose.runtime.rememberUpdatedState(onTap)
+        val currentStroke by androidx.compose.runtime.rememberUpdatedState(onStroke)
+        Box(
+            Modifier
+                .offset { IntOffset(petRect.left.roundToInt(), petRect.top.roundToInt()) }
+                .size(with(density) { petRect.width.toDp() }, with(density) { petRect.height.toDp() })
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        onLook(down.position)
+                        var travelled = 0f
+                        var stroke = 0f
+                        var last = down.position
+                        val slop = viewConfiguration.touchSlop
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val d = (ch.position - last).getDistance()
+                            travelled += d; stroke += d; last = ch.position
+                            onLook(ch.position)
+                            if (travelled > slop) ch.consume() // keep the pager still while stroking
+                            if (stroke > 120.dp.toPx()) { stroke = 0f; currentStroke() }
+                        }
+                        onLook(null)
+                        if (travelled <= slop) currentTap()
+                    }
+                },
+        ) {
+            PetFigure(pet, mood, Modifier.fillMaxSize(), action = action, actionKey = actionKey, lookTarget = lookAt, awake = awake)
+        }
+        // A gentle hint the first few days.
+        if (pet.counters.pets < 3 && !sleeping) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp).clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            ) { Text("Stroke ${pet.name} to say hello", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontFamily = LocalLook.current.theme.uiFont) }
+        }
+    }
+}
+
+@Composable
+private fun PetSummary(pet: PetState, mood: Mood) {
+    val level = PetEngine.level(pet.xp)
+    val stage = PetEngine.stage(level)
+    val lo = PetEngine.xpForLevel(level)
+    val hi = PetEngine.xpForLevel(level + 1)
+    SideCard {
+        Row(verticalAlignment = Alignment.Bottom) {
+            DeskText(pet.name, size = 24.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(8.dp))
+            SubText("${stage.label} ${pet.species.label.lowercase()}", size = 13.sp, modifier = Modifier.padding(bottom = 3.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DeskText("Level $level", size = 14.sp, weight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            SubText("${pet.xp - lo} / ${hi - lo} XP", size = 12.sp)
+        }
+        Spacer(Modifier.height(5.dp))
+        ProgressBar(PetEngine.levelProgress(pet.xp), height = 8.dp)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Favorite, null, Modifier.size(15.dp), tint = Color(0xFFFF6F91))
+            Spacer(Modifier.width(6.dp))
+            DeskText(mood.label, size = 14.sp)
+            Spacer(Modifier.weight(1f))
+            val next = when (stage) { LifeStage.BABY -> "grows at Lv 5"; LifeStage.YOUNG -> "grown-up at Lv 12"; LifeStage.GROWN -> "" }
+            if (next.isNotEmpty()) SubText(next, size = 12.sp)
+        }
+        Spacer(Modifier.height(5.dp))
+        ProgressBar(pet.happiness / 100f, color = Color(0xFFFF6F91), height = 6.dp)
+    }
+}
+
+@Composable
+private fun SideCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalLook.current.palette
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(p.card)
+            .border(1.dp, p.text.copy(alpha = if (p.isLight) 0.06f else 0.08f), shape)
+            .padding(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun StatChip(modifier: Modifier, icon: @Composable () -> Unit, value: String, unit: String) {
+    val p = LocalLook.current.palette
+    Row(
+        modifier.clip(RoundedCornerShape(16.dp)).background(p.card).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Spacer(Modifier.width(8.dp))
+        DeskText(value, size = 17.sp, weight = FontWeight.SemiBold)
+        Spacer(Modifier.width(4.dp))
+        SubText(unit, size = 12.sp)
+    }
+}
+
+@Composable
+private fun ActionButton(icon: ImageVector, label: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = LocalLook.current.palette
+    Row(
+        modifier.clip(RoundedCornerShape(18.dp)).background(p.accent.copy(alpha = if (p.isLight) 0.14f else 0.2f))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(19.dp), tint = p.accent)
+        }
+        Spacer(Modifier.width(9.dp))
+        Column {
+            DeskText(label, size = 15.sp, weight = FontWeight.SemiBold)
+            SubText(sub, size = 11.sp)
+        }
+    }
+}
+
+/** A small gold coin. */
+@Composable
+fun CoinGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension / 2
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE89A), Color(0xFFF5B82E), Color(0xFFC9861A)), center.copy(x = center.x - r * 0.3f, y = center.y - r * 0.3f), r * 1.6f), r)
+        drawCircle(Color(0xFF9C6A12).copy(alpha = 0.5f), r * 0.68f, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.12f))
+        drawCircle(Color.White.copy(alpha = 0.5f), r * 0.18f, center.copy(x = center.x - r * 0.35f, y = center.y - r * 0.35f))
+    }
+}
+
+// ----------------------------------------------------------------------------- sheets
+
+@Composable
+private fun SheetFrame(title: String, onClose: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    DeskSheet(title, onClose) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp), content = content)
+    }
+}
+
+@Composable
+private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
+    val p = LocalLook.current.palette
+    val scope = rememberCoroutineScope()
+    var slot by remember { mutableStateOf(Slot.HEAD) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val level = PetEngine.level(pet.xp)
+    val sel = selected?.let(PetEngine::item)
+    val wearable = { s: Slot -> s == Slot.NECK || s == Slot.HEAD || s == Slot.FACE }
+
+    SheetFrame("Shop", onClose) {
+        // Left: try-on preview and the buy button.
+        Column(Modifier.width(230.dp).fillMaxHeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoinGlyph(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                DeskText("${pet.coins} coins", size = 16.sp, weight = FontWeight.Medium)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                if (sel == null || wearable(sel.slot)) {
+                    val preview = if (sel != null) pet.copy(equipped = pet.equipped + (sel.slot to sel.id)) else pet
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(p.text.copy(alpha = 0.05f))) {
+                        PetFigure(preview, Mood.HAPPY, Modifier.fillMaxSize().padding(10.dp), showParticles = false)
+                    }
+                } else {
+                    Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(p.text.copy(alpha = 0.05f))) {
+                        val r = if (sel.slot == Slot.BACKDROP) Rect(Offset.Zero, size) else Rect(size.width * 0.1f, size.height * 0.12f, size.width * 0.9f, size.height * 0.88f)
+                        drawItemIcon(sel.id, sel.slot, r)
+                    }
+                }
+            }
+            if (sel != null && sel.id !in pet.owned) {
+                val locked = level < sel.minLevel
+                val short = sel.price - pet.coins
+                Button(
+                    onClick = { scope.launch { message = vm.buy(sel.id) ?: "${sel.name} is yours!" } },
+                    enabled = !locked && short <= 0,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+                ) {
+                    Text(
+                        when { locked -> "Unlocks at level ${sel.minLevel}"; short > 0 -> "Need $short more coins"; else -> "Buy for ${sel.price}" },
+                        fontFamily = LocalLook.current.theme.uiFont,
+                    )
+                }
+                SubText(
+                    if (short > 0 && !locked) "Finish a focus session to earn coins." else sel.name,
+                    size = 12.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 2,
+                )
+            } else {
+                SubText(message ?: "Tap an item to try it on. Tap what you own to wear it.", size = 12.sp, maxLines = 3)
+            }
+        }
+        // Right: categories and items.
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (s in listOf(Slot.HEAD, Slot.FACE, Slot.NECK, Slot.TOY, Slot.BED, Slot.BACKDROP)) {
+                    val on = s == slot
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (on) p.accent else p.text.copy(alpha = 0.07f))
+                            .clickable { slot = s; selected = null; message = null }.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) { DeskText(s.label, size = 13.sp, weight = FontWeight.Medium, color = if (on) Color.White else p.text) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyVerticalGrid(GridCells.Adaptive(132.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(PetEngine.SHOP.filter { it.slot == slot }, key = { it.id }) { item ->
+                    ItemCard(item, pet, level, item.id == selected) {
+                        selected = item.id
+                        message = null
+                        if (item.id in pet.owned) {
+                            if (pet.equipped[item.slot] == item.id && wearable(item.slot)) vm.unequip(item.slot) else vm.equip(item.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemCard(item: ShopItem, pet: PetState, level: Int, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalLook.current.palette
+    val owned = item.id in pet.owned
+    val equipped = pet.equipped[item.slot] == item.id
+    val locked = level < item.minLevel
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.clip(shape).background(p.text.copy(alpha = if (selected) 0.12f else 0.05f))
+            .border(if (equipped || selected) 2.dp else 1.dp, if (equipped) p.accent else if (selected) p.accent.copy(alpha = 0.5f) else p.text.copy(alpha = 0.06f), shape)
+            .clickable(onClick = onClick).padding(10.dp),
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(12.dp))) {
+            val r = if (item.slot == Slot.BACKDROP) Rect(Offset.Zero, size) else Rect(size.width * 0.15f, 0f, size.width * 0.85f, size.height)
+            drawItemIcon(item.id, item.slot, r)
+            if (locked) drawRect(Color.Black.copy(alpha = 0.35f))
+        }
+        Spacer(Modifier.height(6.dp))
+        DeskText(item.name, size = 13.sp, weight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when {
+                equipped -> SubText(if (item.slot in setOf(Slot.HEAD, Slot.FACE, Slot.NECK)) "Wearing" else "In use", size = 12.sp)
+                owned -> SubText("Owned", size = 12.sp)
+                locked -> { Icon(Icons.Rounded.Lock, null, Modifier.size(12.dp), tint = p.subtext); Spacer(Modifier.width(4.dp)); SubText("Level ${item.minLevel}", size = 12.sp) }
+                else -> { CoinGlyph(Modifier.size(12.dp)); Spacer(Modifier.width(4.dp)); SubText("${item.price}", size = 12.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeSheet(pet: PetState, onClose: () -> Unit) {
+    val c = pet.counters
+    SheetFrame("Badges", onClose) {
+        Column(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionLabel("Together")
+            StatLine("Focus sessions", "${c.focusSessions}")
+            StatLine("Focus minutes", "${c.focusMinutes}")
+            StatLine("Up at first alarm", "${c.wokeOnTime}")
+            StatLine("Best streak", "${pet.bestStreak} days")
+            StatLine("Pets and treats", "${c.pets} · ${c.treats}")
+            Spacer(Modifier.height(8.dp))
+            SectionLabel("How to earn")
+            SubText("Focus session: 2 XP a minute + coins", size = 12.sp)
+            SubText("Up at the first alarm: 30 XP, 15 coins", size = 12.sp)
+            SubText("Visit each day: streak bonus coins", size = 12.sp)
+        }
+        LazyVerticalGrid(GridCells.Adaptive(170.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(PetEngine.BADGES, key = { it.id }) { b ->
+                val earned = b.id in pet.badges
+                val p = LocalLook.current.palette
+                Row(
+                    Modifier.clip(RoundedCornerShape(18.dp)).background(p.text.copy(alpha = if (earned) 0.08f else 0.04f)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Medal(earned, Modifier.size(46.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        DeskText(b.name, size = 14.sp, weight = FontWeight.SemiBold, color = if (earned) p.text else p.subtext)
+                        SubText(b.description, size = 11.sp, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth()) {
+        SubText(label, size = 13.sp)
+        Spacer(Modifier.weight(1f))
+        DeskText(value, size = 13.sp, weight = FontWeight.Medium)
+    }
+}
+
+/** A ribboned medal: gold with a star when earned, a faint outline when not. */
+@Composable
+fun Medal(earned: Boolean, modifier: Modifier = Modifier) {
+    val sub = LocalLook.current.palette.subtext
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val r = w * 0.34f
+        val c = Offset(w / 2, h * 0.6f)
+        if (earned) {
+            for (side in listOf(-1f, 1f)) {
+                val ribbon = Path().apply {
+                    moveTo(w / 2 + side * w * 0.04f, 0f); lineTo(w / 2 + side * w * 0.3f, 0f)
+                    lineTo(w / 2 + side * w * 0.12f, c.y - r * 0.6f); lineTo(w / 2 - side * w * 0.08f, c.y - r * 0.6f); close()
+                }
+                drawPath(ribbon, if (side < 0) Color(0xFF5C7CFA) else Color(0xFFE64980))
+            }
+            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF0B3), Color(0xFFF5B82E), Color(0xFFB7791F)), c.copy(x = c.x - r * 0.3f, y = c.y - r * 0.35f), r * 1.7f), r, c)
+            drawCircle(Color(0xFF8A5A12).copy(alpha = 0.45f), r * 0.78f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.08f))
+            val star = Path()
+            for (i in 0 until 10) {
+                val a = -PI / 2 + i * PI / 5
+                val rr = if (i % 2 == 0) r * 0.5f else r * 0.22f
+                val pt = Offset(c.x + (cos(a) * rr).toFloat(), c.y + (sin(a) * rr).toFloat())
+                if (i == 0) star.moveTo(pt.x, pt.y) else star.lineTo(pt.x, pt.y)
+            }
+            star.close()
+            drawPath(star, Color(0xFFFFFBEA))
+        } else {
+            drawCircle(sub.copy(alpha = 0.35f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.1f))
+            drawCircle(sub.copy(alpha = 0.12f), r * 0.8f, c)
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- adoption
+
+private val suggestedNames = mapOf(Species.CAT to "Mochi", Species.FOX to "Ember", Species.RED_PANDA to "Maple")
+
+@Composable
+private fun AdoptScreen(vm: DeskViewModel) {
+    val p = LocalLook.current.palette
+    var species by remember { mutableStateOf(Species.FOX) }
+    var name by remember { mutableStateOf("") }
+    val finalName = name.trim().ifBlank { suggestedNames.getValue(species) }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        DeskText("Adopt a desk pet", size = 28.sp, weight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        SubText("It grows when you focus, get up on time and say hello each day. It never gets sick or sad; when you're away it naps.", size = 14.sp, maxLines = 2)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (s in Species.entries) {
+                val on = s == species
+                val shape = RoundedCornerShape(22.dp)
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
+                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
+                        .clickable { species = s }.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(118.dp)) {
+                        PetFigure(
+                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
+                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
+                            stageOverride = LifeStage.BABY, showParticles = false,
+                        )
+                    }
+                    DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
+                    SubText(s.blurb, size = 12.sp, maxLines = 2)
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(16) },
+                label = { Text("Name") }, placeholder = { Text(suggestedNames.getValue(species)) },
+                singleLine = true, modifier = Modifier.width(240.dp),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { vm.adopt(species, finalName) }),
+            )
+            Button(onClick = { vm.adopt(species, finalName) }, colors = ButtonDefaults.buttonColors(containerColor = p.accent), modifier = Modifier.height(52.dp)) {
+                Text("Adopt $finalName", fontFamily = LocalLook.current.theme.uiFont, fontSize = 16.sp)
+            }
+        }
+    }
+}

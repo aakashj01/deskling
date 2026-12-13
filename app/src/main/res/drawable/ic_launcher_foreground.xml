@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a little round desk creature: head, ears, eyes -->
+    <path android:fillColor="#FFF2A65A" android:pathData="M36,44 L40,28 L50,40 Z" />
+    <path android:fillColor="#FFF2A65A" android:pathData="M72,44 L68,28 L58,40 Z" />
+    <path android:fillColor="#FFF2A65A" android:pathData="M54,36 C70,36 78,48 78,60 C78,74 67,80 54,80 C41,80 30,74 30,60 C30,48 38,36 54,36 Z" />
+    <path android:fillColor="#FFFFF1E0" android:pathData="M54,62 C62,62 66,68 66,72 C66,77 60,80 54,80 C48,80 42,77 42,72 C42,68 46,62 54,62 Z" />
+    <path android:fillColor="#FF2B2233" android:pathData="M45,56 m-4,0 a4,5 0 1,0 8,0 a4,5 0 1,0 -8,0" />
+    <path android:fillColor="#FF2B2233" android:pathData="M63,56 m-4,0 a4,5 0 1,0 8,0 a4,5 0 1,0 -8,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46,54 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M64,54 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+    <path android:fillColor="#FF2B2233" android:pathData="M51,65 L57,65 L54,68 Z" />
+</vector>
