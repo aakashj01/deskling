@@ -62,6 +62,7 @@ import com.deskling.ambient.rememberBattery
 import com.deskling.ambient.rememberLux
 import com.deskling.core.AlarmMath
 import com.deskling.core.AmbientLogic
+import com.deskling.core.ModeGate
 import com.deskling.core.AmbientMode
 import com.deskling.core.BurnIn
 import com.deskling.core.FocusPhase
@@ -139,18 +140,23 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
     }
 
     // ---- ambient mode with hysteresis
+    var rawMode by remember { mutableStateOf(AmbientMode.DAY) }
     var mode by remember { mutableStateOf(AmbientMode.DAY) }
+    val gate = remember { ModeGate() }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val minuteKey = nowMs / 60_000
     val schedule = remember(settings.bedtime, settings.wakeTime) {
         Schedule(runCatching { LocalTime.parse(settings.bedtime) }.getOrDefault(LocalTime.of(22, 30)), runCatching { LocalTime.parse(settings.wakeTime) }.getOrDefault(LocalTime.of(6, 30)))
     }
     val luxBucket = lux?.let { (it * 2).toInt() }
     LaunchedEffect(luxBucket, minuteKey, settings.nightTrigger, schedule, sunrise, sunset) {
-        mode = AmbientLogic.decide(settings.nightTrigger, lux, mode, now.toLocalTime(), sunrise, sunset, schedule)
+        rawMode = AmbientLogic.decide(settings.nightTrigger, lux, rawMode, now.toLocalTime(), sunrise, sunset, schedule)
+    }
+    LaunchedEffect(rawMode, nowMs / 1000) {
+        mode = if (luxOverride != null) rawMode else gate.update(rawMode, System.currentTimeMillis(), lastTouch)
     }
 
     // ---- touch tracking: night "peek", auto-hiding controls, return home
-    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var peekUntil by remember { mutableLongStateOf(0L) }
     val peeking = nowMs < peekUntil
     val redNight = mode == AmbientMode.NIGHT && settings.nightStyle == NightStyle.RED && !peeking

@@ -53,7 +53,21 @@ import java.util.TimeZone
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w915dp-h411dp-land-xhdpi")
-class Screens {
+class Screens : ScreenSet()
+
+/** OnePlus 7 Pro size (412 x 892 dp) held upright. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-port-xhdpi")
+class PortraitScreens : ScreenSet("portrait/")
+
+/** OnePlus 7 Pro size on its side, with large system text. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w892dp-h412dp-land-xhdpi")
+class BigTextScreens : ScreenSet("bigtext/", fontScale = 1.3f)
+
+abstract class ScreenSet(private val dir: String = "", private val fontScale: Float = 1f) {
     @get:Rule val compose = createComposeRule()
 
     private val zone = ZoneId.of("Europe/London")
@@ -79,7 +93,10 @@ class Screens {
         val ringing: Boolean = false,
     )
 
-    @Before fun tz() { TimeZone.setDefault(TimeZone.getTimeZone(zone)) }
+    @Before fun tz() {
+        TimeZone.setDefault(TimeZone.getTimeZone(zone))
+        if (fontScale != 1f) org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
+    }
 
     private fun at(h: Int, m: Int) = fixed.withHour(h).withMinute(m)
 
@@ -188,7 +205,7 @@ class Screens {
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(1500)
             compose.waitForIdle()
-            compose.onRoot().captureRoboImage("screenshots/${s.name}.png")
+            compose.onRoot().captureRoboImage("screenshots/$dir${s.name}.png")
         }
     }
 }

@@ -112,3 +112,28 @@ object BurnIn {
         return (r * cos(angle)).roundToInt() to (r * sin(angle)).roundToInt()
     }
 }
+
+/**
+ * Smooths mode changes so a passing shadow can't flip the display.
+ * Brighter modes apply at once. A darker mode applies only after it has been asked for
+ * continuously for [darkerDelayMs] and nobody has touched the screen for [touchQuietMs]
+ * (a hand stroking the pet shades the light sensor at the top of the phone).
+ */
+class ModeGate(private val darkerDelayMs: Long = 30_000, private val touchQuietMs: Long = 30_000) {
+    private var shown: AmbientMode? = null
+    private var pending: AmbientMode? = null
+    private var pendingSince = 0L
+
+    fun update(target: AmbientMode, nowMs: Long, lastTouchMs: Long): AmbientMode {
+        val current = shown
+        if (current == null || target.ordinal <= current.ordinal) {
+            shown = target; pending = null
+            return target
+        }
+        if (pending != target) { pending = target; pendingSince = nowMs }
+        if (nowMs - pendingSince >= darkerDelayMs && nowMs - lastTouchMs >= touchQuietMs) {
+            shown = target; pending = null
+        }
+        return shown!!
+    }
+}
