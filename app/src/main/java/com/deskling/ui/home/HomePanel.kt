@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import com.deskling.core.Mood
 import com.deskling.pet.Walker
+import com.deskling.pet.walkSpeed
 import com.deskling.pet.wandersIn
 import kotlin.random.Random
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -393,7 +394,7 @@ private fun RoamingPet(vm: DeskViewModel, ambient: Ambient, weather: WeatherSnap
     // Pixels it may go left of its spot: right to the page edge, less the empty margin of its box.
     val farthest = -(spot.left - spot.width * 0.2f).coerceAtLeast(0f)
     val dp = density.density
-    val speed = 85f * dp
+    val speed = walkSpeed(spot.height, com.deskling.core.PetEngine.stage(com.deskling.core.PetEngine.level(pet.xp)))
     val canRoam = !still && wandersIn(mood) && farthest < -60f * dp
     LaunchedEffect(canRoam, farthest) {
         if (!canRoam) { walker.walkTo(0f, speed * 1.5f); return@LaunchedEffect }

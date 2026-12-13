@@ -37,8 +37,20 @@ import kotlin.random.Random
 
 enum class PetAction { NONE, HOP, PURR, EAT, POUNCE }
 
+/** How long one full stride takes. Walking speeds are set from this so the feet don't skate. */
+const val STRIDE_MS = 640
+
+/**
+ * Ground covered in one second by a pet whose box is [boxHeight] tall: about one stride's length
+ * (a third of its size) per [STRIDE_MS].
+ */
+fun walkSpeed(boxHeight: Float, stage: com.deskling.core.LifeStage): Float {
+    val scale = when (stage) { com.deskling.core.LifeStage.BABY -> 0.72f; com.deskling.core.LifeStage.YOUNG -> 0.86f; com.deskling.core.LifeStage.GROWN -> 1f }
+    return boxHeight * scale * 0.34f * 1000f / STRIDE_MS
+}
+
 fun poseFor(mood: Mood, action: PetAction, awake: Boolean, walking: Boolean = false): Pose = when {
-    walking -> Pose.SIT
+    walking -> Pose.WALK
     action == PetAction.EAT -> Pose.EAT
     action == PetAction.POUNCE -> Pose.POUNCE
     action == PetAction.HOP || action == PetAction.PURR -> Pose.SIT
@@ -52,8 +64,8 @@ fun wandersIn(mood: Mood): Boolean = poseFor(mood, PetAction.NONE, awake = false
 
 /**
  * The living, breathing pet: idles, blinks, wags, follows your finger with its eyes, and
- * reacts to [action] each time [actionKey] changes. While [walking] it trots with a little
- * bounce, head turned towards [facing] (-1 left, 1 right).
+ * reacts to [action] each time [actionKey] changes. While [walking] it gets up on its four
+ * legs and walks the way it is [facing] (-1 left, 1 right); bunnies hop.
  */
 @Composable
 fun PetFigure(
@@ -85,12 +97,10 @@ fun PetFigure(
     val particlePhase by if (still) remember { mutableStateOf(0.35f) } else loop.animateFloat(
         0f, 1f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "particles",
     )
-    // One bouncy step per cycle while walking.
-    val gait by if (still) remember { mutableStateOf(0.5f) } else loop.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(420, easing = LinearEasing)), label = "gait",
+    // One full stride (all four feet) per cycle while walking.
+    val gait by if (still) remember { mutableStateOf(0.15f) } else loop.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(STRIDE_MS, easing = LinearEasing)), label = "gait",
     )
-    val turn by animateFloatAsState(if (walking) facing.coerceIn(-1f, 1f) else 0f, tween(260), label = "turn")
-    val stepping by animateFloatAsState(if (walking) 1f else 0f, tween(200), label = "stepping")
 
     val blink = remember { Animatable(0f) }
     val ear = remember { Animatable(0f) }
@@ -165,15 +175,14 @@ fun PetFigure(
             species = pet.species, stage = stage, pose = pose, equipped = pet.equipped,
             blink = if (pose == Pose.SLEEP) 1f else blink.value,
             breathe = breathe, tail = tail, earTwitch = ear.value,
-            lookX = if (stepping > 0.01f && lookTarget == null) followX * (1 - stepping) + turn * stepping else followX,
-            lookY = followY,
-            hop = maxOf(hop.value, stepping * 0.16f * kotlin.math.abs(sin(gait * PI.toFloat()))),
+            lookX = followX, lookY = followY, hop = hop.value,
             happyEyes = happy || (mood == Mood.SUNBATHING),
             sleepyEyes = mood == Mood.SLEEPY || mood == Mood.BORED,
             mouthOpen = when { action == PetAction.EAT -> chew.value; happy -> 0.35f; else -> 0f },
             blush = if (happy) 1f else 0f,
-            tilt = tilt.value + stepping * 0.35f * sin(gait * 2 * PI.toFloat()),
-            facing = turn,
+            tilt = tilt.value,
+            facing = if (walking) facing else 0f,
+            gait = gait,
         )
         val anchors = drawPet(frame, Rect(Offset.Zero, size))
         val prev = anchorsState.value

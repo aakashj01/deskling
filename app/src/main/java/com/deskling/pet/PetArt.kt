@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class Pose { SIT, LOAF, SLEEP, EAT, POUNCE }
+enum class Pose { SIT, LOAF, SLEEP, EAT, POUNCE, WALK }
 
 /** Everything needed to draw one frame of the pet. */
 data class PetFrame(
@@ -50,6 +50,8 @@ data class PetFrame(
     /** -1..1 head tilt */
     val tilt: Float = 0f,
     val facing: Float = 0f,
+    /** Where a walking pet is in its stride, 0..1 (one full stride); used by [Pose.WALK]. */
+    val gait: Float = 0f,
 )
 
 private class Coat(
@@ -118,6 +120,7 @@ fun DrawScope.drawPet(f: PetFrame, area: Rect = Rect(Offset.Zero, size)): PetAnc
     val u = area.height * pr.scale
     val ground = area.bottom - area.height * 0.03f - f.hop * area.height * 0.18f
     val cx = area.center.x
+    if (f.pose == Pose.WALK) return drawWalk(f, c, pr, u, cx, area.bottom - area.height * 0.03f)
     // soft contact shadow (stays on the floor while hopping)
     val shadowW = when (f.pose) { Pose.SIT, Pose.EAT, Pose.POUNCE -> 0.62f; else -> 0.95f } * u * (1f - f.hop * 0.35f)
     drawOval(
@@ -125,7 +128,7 @@ fun DrawScope.drawPet(f: PetFrame, area: Rect = Rect(Offset.Zero, size)): PetAnc
         topLeft = Offset(cx - shadowW / 2, area.bottom - area.height * 0.06f), size = Size(shadowW, area.height * 0.07f),
     )
     return when (f.pose) {
-        Pose.SIT, Pose.EAT, Pose.POUNCE -> drawSitting(f, c, pr, u, cx, ground)
+        Pose.SIT, Pose.EAT, Pose.POUNCE, Pose.WALK -> drawSitting(f, c, pr, u, cx, ground)
         Pose.LOAF, Pose.SLEEP -> drawLying(f, c, pr, u, cx, ground)
     }
 }
@@ -675,4 +678,156 @@ fun DrawScope.eyewearAt(id: String?, hx: Float, ey: Float, r: Float, er: Float) 
             drawPath(chain, Brush.linearGradient(Gold), style = Stroke(r * 0.02f))
         }
     }
+}
+
+// ----------------------------------------------------------------------------- walking
+
+/**
+ * On its feet and walking, seen side-on with its face turned towards you, mid-stride at
+ * [PetFrame.gait]. Faces right unless [PetFrame.facing] is negative. Bunnies hop.
+ */
+private fun DrawScope.drawWalk(f: PetFrame, c: Coat, pr: Proportions, u: Float, cx: Float, ground: Float): PetAnchors {
+    val gait = f.gait
+    val faceLeft = f.facing < 0f
+    val hopper = f.species == Species.BUNNY
+    val air = if (hopper) 0.16f * u * kotlin.math.max(0f, sin(2 * PI.toFloat() * gait)) else 0f
+    val sw = 0.86f * u * (1f - air / u)
+    drawOval(
+        Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.26f), Color.Transparent), Offset(cx, ground), sw * 0.55f),
+        topLeft = Offset(cx - sw / 2, ground - 0.035f * u), size = Size(sw, 0.07f * u),
+    )
+    var a: PetAnchors? = null
+    withTransform({ if (faceLeft) scale(-1f, 1f, Offset(cx, ground)) }) { a = drawWalking(f, c, pr, u, cx, ground, gait, air) }
+    val drawn = a!!
+    // Anchors were worked out facing right; mirror them back for a pet walking left.
+    return if (!faceLeft) drawn else drawn.copy(
+        head = Offset(2 * cx - drawn.head.x, drawn.head.y), bodyCenter = Offset(2 * cx - drawn.bodyCenter.x, drawn.bodyCenter.y),
+    )
+}
+
+/** A limb that narrows from [w0] at its top to [w1] at its foot, bending through [ctrl]. */
+private fun limb(p0: Offset, ctrl: Offset, p1: Offset, w0: Float, w1: Float): Path {
+    val n = 14
+    val left = ArrayList<Offset>(); val right = ArrayList<Offset>()
+    for (i in 0..n) {
+        val t = i / n.toFloat()
+        val mt = 1 - t
+        val p = Offset(mt * mt * p0.x + 2 * mt * t * ctrl.x + t * t * p1.x, mt * mt * p0.y + 2 * mt * t * ctrl.y + t * t * p1.y)
+        val d = Offset(2 * mt * (ctrl.x - p0.x) + 2 * t * (p1.x - ctrl.x), 2 * mt * (ctrl.y - p0.y) + 2 * t * (p1.y - ctrl.y))
+        val len = kotlin.math.max(d.getDistance(), 0.001f)
+        val nrm = Offset(-d.y / len, d.x / len)
+        val w = (w0 + (w1 - w0) * t) / 2
+        left += p + nrm * w; right += p - nrm * w
+    }
+    return Path().apply {
+        moveTo(left[0].x, left[0].y)
+        for (p in left.drop(1)) lineTo(p.x, p.y)
+        for (p in right.reversed()) lineTo(p.x, p.y)
+        close()
+    }
+}
+
+private fun DrawScope.drawWalking(f: PetFrame, c: Coat, pr: Proportions, u: Float, cx: Float, ground: Float, gait: Float, air: Float): PetAnchors {
+    val tau = 2 * PI.toFloat()
+    val hopper = f.species == Species.BUNNY
+    val legLen = when (f.species) { Species.BUNNY -> 0.17f * u; Species.RED_PANDA, Species.RACCOON -> 0.2f * u; else -> 0.25f * u }
+    val bodyW = if (hopper) 0.5f * u else 0.6f * u
+    val bodyH = if (hopper) 0.3f * u else 0.26f * u
+    val bob = if (hopper) air else 0.012f * u * cos(2 * tau * gait)
+    val bodyCy = ground - legLen - bodyH * 0.38f - bob
+    val shoulderX = cx + bodyW * 0.3f
+    val hipX = cx - bodyW * 0.3f
+    val legTop = bodyCy + bodyH * 0.12f
+    val stride = if (hopper) 0.08f * u else 0.085f * u
+
+    // Lateral walk: left hind, left fore, right hind, right fore a quarter stride apart. Bunnies hop: pairs together.
+    data class Leg(val front: Boolean, val near: Boolean, val phase: Float)
+    val legs = if (hopper) listOf(Leg(false, false, 0.02f), Leg(true, false, 0.52f), Leg(false, true, 0f), Leg(true, true, 0.5f))
+    else listOf(Leg(false, false, 0.5f), Leg(true, false, 0.75f), Leg(false, true, 0f), Leg(true, true, 0.25f))
+    val pawColor = if (c.pawsDark) c.dark else c.light
+    fun drawLeg(l: Leg) {
+        val ang = tau * (gait + l.phase)
+        val topX = if (l.front) shoulderX else hipX
+        val footX = topX + stride * sin(ang) + (if (l.front) 0.01f * u else -0.01f * u)
+        val lift = if (hopper) kotlin.math.max(0f, air - 0.02f * u) else 0.055f * u * kotlin.math.max(0f, cos(ang))
+        val foot = Offset(footX, ground - 0.03f * u - lift)
+        val top = Offset(topX, legTop)
+        val mid = (top + foot) / 2f
+        // Fore legs bend a touch at the wrist; hind legs at the hock, which points backwards.
+        val ctrl = mid + if (l.front) Offset(0.02f * u, 0f) else Offset(-0.06f * u, -0.01f * u)
+        val w0 = if (l.front) 0.11f * u else 0.13f * u
+        val legBase = if (f.species == Species.RED_PANDA) c.dark else c.base
+        val lower = if (c.pawsDark) c.dark else legBase
+        val tint = if (l.near) 0f else 0.38f
+        val path = limb(top, ctrl, foot, w0, 0.065f * u)
+        drawPath(path, Brush.verticalGradient(0f to lerp(legBase, c.shade, tint), 0.55f to lerp(legBase, c.shade, tint), 0.85f to lerp(lower, Color.Black, tint * 0.4f), startY = top.y, endY = foot.y))
+        drawPath(path, Brush.horizontalGradient(listOf(Color.Transparent, c.shade.copy(alpha = 0.25f)), startX = foot.x - 0.05f * u, endX = foot.x + 0.06f * u))
+        val pc = lerp(pawColor, Color.Black, tint * 0.4f)
+        drawOval(
+            Brush.radialGradient(listOf(lerp(pc, Color.White, 0.15f), pc), Offset(foot.x + 0.01f * u, foot.y - 0.01f * u), 0.07f * u),
+            topLeft = Offset(foot.x - 0.045f * u, foot.y - 0.028f * u), size = Size(0.11f * u, 0.056f * u),
+        )
+    }
+
+    // far side first, then tail, body, near side
+    legs.filter { !it.near }.forEach(::drawLeg)
+
+    val tailRoot = Offset(cx - bodyW * 0.46f, bodyCy - bodyH * 0.12f)
+    val sway = f.tail * 0.04f * u + 0.02f * u * sin(tau * gait)
+    val tailPath = Path().apply {
+        val r = tailRoot
+        moveTo(r.x, r.y)
+        when (f.species) {
+            Species.CAT -> cubicTo(r.x - 0.16f * u, r.y - 0.02f * u, r.x - 0.2f * u + sway, r.y - 0.26f * u, r.x - 0.1f * u + sway, r.y - 0.38f * u)
+            Species.FOX -> cubicTo(r.x - 0.16f * u, r.y + 0.06f * u, r.x - 0.32f * u, r.y + 0.04f * u + sway, r.x - 0.42f * u, r.y - 0.06f * u + sway)
+            Species.SHIBA -> cubicTo(r.x - 0.1f * u, r.y - 0.22f * u, r.x + 0.1f * u, r.y - 0.3f * u + sway * 0.5f, r.x + 0.12f * u, r.y - 0.12f * u)
+            Species.RED_PANDA, Species.RACCOON -> cubicTo(r.x - 0.14f * u, r.y + 0.04f * u, r.x - 0.28f * u, r.y + 0.02f * u + sway, r.x - 0.36f * u, r.y - 0.08f * u + sway)
+            Species.BUNNY -> lineTo(r.x - 0.02f * u, r.y)
+        }
+    }
+    if (f.species != Species.SHIBA) tailAlong(tailPath, f, c, u, sitting = false)
+
+    // body: a soft bean, a little higher at the shoulders
+    val l = cx - bodyW / 2; val r = cx + bodyW / 2; val t = bodyCy - bodyH / 2; val b = bodyCy + bodyH / 2
+    val body = Path().apply {
+        moveTo(l + bodyW * 0.1f, b)
+        cubicTo(l - bodyW * 0.06f, b, l - bodyW * 0.04f, t + bodyH * 0.1f, l + bodyW * 0.2f, t + bodyH * 0.04f)
+        cubicTo(cx, t - bodyH * 0.06f, r - bodyW * 0.1f, t - bodyH * 0.14f, r - bodyW * 0.02f, t + bodyH * 0.18f)
+        cubicTo(r + bodyW * 0.06f, t + bodyH * 0.5f, r, b, r - bodyW * 0.16f, b)
+        close()
+    }
+    drawPath(body, Brush.radialGradient(listOf(lerp(c.base, Color.White, 0.14f), c.base, c.shade), Offset(cx + bodyW * 0.05f, t + bodyH * 0.2f), bodyW * 0.62f))
+    clipPath(body) {
+        val belly = if (f.species == Species.RED_PANDA) c.dark else c.light
+        drawOval(
+            Brush.verticalGradient(listOf(belly.copy(alpha = 0f), belly.copy(alpha = 0.9f)), startY = b - bodyH * 0.26f, endY = b - bodyH * 0.02f),
+            topLeft = Offset(l + bodyW * 0.16f, b - bodyH * 0.26f), size = Size(bodyW * 0.72f, bodyH * 0.5f),
+        )
+        if (f.species == Species.CAT) for (i in 0 until 4) {
+            val x = l + bodyW * (0.22f + i * 0.15f)
+            drawArc(c.dark.copy(alpha = 0.5f), 60f, 60f, false, Offset(x - 0.07f * u, t - bodyH * 0.25f), Size(0.14f * u, bodyH * 0.75f), style = Stroke(0.022f * u, cap = StrokeCap.Round))
+        }
+        if (f.species == Species.RACCOON) drawRect(c.dark.copy(alpha = 0.18f), topLeft = Offset(l, t), size = Size(bodyW, bodyH * 0.3f))
+    }
+    fuzz(body, cx, bodyCy, bodyW / 2, bodyH / 2, c.shade, u, seed = 13, count = 54)
+    if (f.species == Species.SHIBA) tailAlong(tailPath, f, c, u, sitting = false)
+
+    // near thigh, then near legs
+    drawOval(
+        Brush.radialGradient(listOf(lerp(c.base, Color.White, 0.1f), c.base, c.shade), Offset(hipX - 0.02f * u, bodyCy - 0.02f * u), 0.16f * u),
+        topLeft = Offset(hipX - 0.13f * u, bodyCy - bodyH * 0.38f), size = Size(0.24f * u, bodyH * 0.95f),
+    )
+    legs.filter { it.near }.forEach(::drawLeg)
+
+    // neck and head, held up and turned a little towards you
+    val headR = 0.2f * u * pr.head
+    val hx = r + headR * 0.05f
+    val hy = t - headR * 0.5f + 0.006f * u * sin(2 * tau * gait)
+    drawOval(
+        Brush.radialGradient(listOf(lerp(c.base, Color.White, 0.1f), c.base, c.shade), Offset(hx - 0.06f * u, hy + headR * 0.6f), 0.18f * u),
+        topLeft = Offset(r - bodyW * 0.3f, t - bodyH * 0.25f), size = Size(bodyW * 0.36f, bodyH * 0.85f),
+    )
+    drawNeckwear(f.equipped[Slot.NECK], Offset(hx - headR * 0.25f, hy + headR * 0.85f), u * 0.9f)
+    drawHead(f.copy(lookX = 1f, lookY = 0.1f, tilt = 0.15f), c, hx, hy, headR, u)
+    return PetAnchors(Offset(hx, hy), headR, Offset(cx, bodyCy))
 }

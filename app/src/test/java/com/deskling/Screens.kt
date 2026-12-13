@@ -33,6 +33,10 @@ import com.deskling.core.Slot
 import com.deskling.core.Species
 import com.deskling.core.WeatherSnapshot
 import com.deskling.core.AirQuality
+import com.deskling.pet.drawPet
+import com.deskling.core.LifeStage
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import com.deskling.core.AqiScale
 import com.deskling.core.HomeWidget
 import com.deskling.core.HomeWidgets
@@ -66,7 +70,31 @@ import java.util.TimeZone
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w915dp-h411dp-land-xhdpi")
-class Screens : ScreenSet()
+class Screens : ScreenSet() {
+    /** Every pet on its feet: mid-stride both ways, and the bunny mid-hop. */
+    @Test fun petsWalking() {
+        compose.setContent {
+            androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFFF3EBE1))) {
+                // Four across, three down: each pet gets a box shaped like the ones the app gives it.
+                val cw = size.width / 4
+                val rh = size.height / 3
+                var k = 0
+                for (row in 0..1) Species.entries.forEach { sp ->
+                    val f = com.deskling.pet.PetFrame(
+                        species = sp, stage = if (row == 0) LifeStage.YOUNG else LifeStage.GROWN, pose = com.deskling.pet.Pose.WALK,
+                        gait = if (row == 0) 0.15f else 0.6f, facing = if (row == 0) 1f else -1f,
+                        equipped = if (row == 1) mapOf(Slot.HEAD to "party_hat", Slot.NECK to "bandana") else emptyMap(),
+                    )
+                    val x = (k % 4) * cw; val y = (k / 4) * rh
+                    val h = rh * 0.86f
+                    drawPet(f, androidx.compose.ui.geometry.Rect(x + cw / 2 - h * 0.75f, y + rh - h, x + cw / 2 + h * 0.75f, y + rh))
+                    k++
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("screenshots/pets_walking.png")
+    }
+}
 
 /** OnePlus 7 Pro size (412 x 892 dp) held upright. */
 @RunWith(RobolectricTestRunner::class)

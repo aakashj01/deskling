@@ -117,6 +117,7 @@ import com.deskling.pet.drawRoom
 import com.deskling.pet.drawToy
 import com.deskling.pet.poseFor
 import com.deskling.pet.Walker
+import com.deskling.pet.walkSpeed
 import com.deskling.pet.wandersIn
 import com.deskling.ui.components.LocalStillFrames
 import androidx.compose.runtime.mutableFloatStateOf
@@ -315,7 +316,7 @@ private fun RoomView(
         val lo = half + 0.03f
         val hi = 1f - half - 0.03f
         val out = pa.width * 0.5f / wPx + 0.02f
-        val speed = pa.height * 0.85f / wPx
+        val speed = walkSpeed(pa.height, PetEngine.stage(PetEngine.level(pet.xp))) / wPx
 
         LaunchedEffect(home) { if (room != home) { room = home; leaving = null; slide.snapTo(0f); walker.place(0.5f) } }
         val canWander = !still && !sleeping && wandersIn(mood) && wPx > 0f
