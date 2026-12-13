@@ -1,5 +1,7 @@
 package com.deskling.data
 
+import com.deskling.core.AqiScale
+import com.deskling.core.HomeWidgets
 import com.deskling.core.NightTrigger
 import com.deskling.core.Place
 import kotlinx.serialization.Serializable
@@ -31,6 +33,7 @@ data class Settings(
     // Weather
     val place: Place? = null,
     val fahrenheit: Boolean = false,
+    val aqiScale: AqiScale = AqiScale.US,
     // Calendar
     val useDeviceCalendar: Boolean = false,
     val hiddenCalendarIds: Set<Long> = emptySet(),
@@ -41,7 +44,8 @@ data class Settings(
     val photoSeconds: Int = 20,
     val photoShuffle: Boolean = true,
     val photoShowClock: Boolean = true,
-    // Glance cards
+    // Home widgets
+    val homeWidgets: HomeWidgets = HomeWidgets(),
     val worldClocks: List<String> = listOf("America/New_York", "Europe/London", "Asia/Tokyo"),
     // Focus
     val focusMinutes: Int = 25,

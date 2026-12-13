@@ -93,6 +93,7 @@ data class WeatherSnapshot(
     val hourly: List<HourPoint>,
     val daily: List<DayPoint>,
     val minutely: List<RainPoint>,
+    val air: AirQuality? = null,
 ) {
     val condition: Condition get() = Condition.fromWmo(current.code)
 }

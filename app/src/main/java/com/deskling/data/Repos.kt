@@ -1,5 +1,6 @@
 package com.deskling.data
 
+import com.deskling.core.OpenMeteoAir
 import com.deskling.core.CalendarLinks
 import android.Manifest
 import android.content.ContentUris
@@ -51,7 +52,12 @@ object Http {
 class WeatherRepo(private val stores: Stores) {
     suspend fun refresh(place: Place, fahrenheit: Boolean): Result<WeatherSnapshot> = runCatching {
         val json = Http.get(OpenMeteo.forecastUrl(place.latitude, place.longitude, fahrenheit))
-        val snap = OpenMeteo.parseForecast(json, fahrenheit, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        // Air quality comes from a separate service; if it fails, the weather still updates and
+        // the last reading is kept for up to three hours.
+        val air = runCatching { OpenMeteoAir.parse(Http.get(OpenMeteoAir.url(place.latitude, place.longitude)), now) }.getOrNull()
+            ?: stores.weather.value?.air?.takeIf { now - it.fetchedAt < 3 * 3_600_000L }
+        val snap = OpenMeteo.parseForecast(json, fahrenheit, now).copy(air = air)
         stores.weather.update { snap }
         snap
     }

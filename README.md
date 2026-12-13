@@ -21,7 +21,7 @@ Swipe sideways to move between panels. Turn off the ones you don't need in **Set
 
 | Panel | What it does |
 |---|---|
-| **Home** | Big clock in the theme's style, date, weather with a "rain in N min" countdown, next calendar event, next alarm, and a bar showing today's busy and free time. The card on the right rotates through world clocks, countdowns, a sticky note you draw with your finger, and sky info (moon phase, sunrise and sunset, and how far through the day, week and year you are). |
+| **Home** | Big clock in the theme's style, date, weather with a "rain in N min" countdown, next calendar event, next alarm, and a bar showing today's busy and free time. Next to it sit your widgets: one large spot or two side by side, each holding one or more widgets that take turns. Choose from world clocks, countdowns, air quality and UV, a sticky note you draw with your finger, and sky info (moon phase, sunrise and sunset, and how far through the day, week and year you are). Long-press a widget, or open Settings › Home widgets, to change the layout and what goes where. |
 | **Pet** | Your desk pet in its room. Stroke it, give it treats, play fetch, and visit the shop and the badge wall. |
 | **Calendar** | Month grid and an agenda covering two weeks. It reads the phone's own calendars, or private iCal links you paste in. |
 | **Photos** | Slideshow from a folder or from photos you pick. It pans slowly over photos that fit the screen and sets the others on a blurred copy of themselves. Tap the left or right edge to go back or forward, and the middle for controls. |
@@ -57,11 +57,11 @@ The pet never gets sick, never dies and never makes you feel guilty. If you're a
 
 Deskling asks for:
 
-- **Internet:** weather from Open-Meteo, plus any iCal links you add.
+- **Internet:** weather and air quality from Open-Meteo, plus any iCal links you add.
 - **Calendar (read only):** only if you turn on phone calendars.
 - **Notifications, exact alarms, full-screen intent, vibration, wake lock, foreground service, boot completed:** so alarms ring reliably and come back after a restart.
 
-It does not ask for the camera, microphone, location, contacts or storage. You choose your city by searching for it, and photos come only from folders or files you pick. The only data that leaves the phone is the weather request, which contains your city's coordinates, and the fetches of your iCal links. Nothing else is sent anywhere.
+It does not ask for the camera, microphone, location, contacts or storage. You choose your city by searching for it, and photos come only from folders or files you pick. The only data that leaves the phone is the weather and air-quality requests, which contain your city's coordinates, and the fetches of your iCal links. Nothing else is sent anywhere.
 
 ## Tips for a phone that's always plugged in
 
@@ -74,7 +74,7 @@ It does not ask for the camera, microphone, location, contacts or storage. You c
 Requires JDK 17 and the Android SDK (compile SDK 36).
 
 ```
-./gradlew :core:test                 # logic tests (54)
+./gradlew :core:test                 # logic tests (63)
 ./gradlew :app:assembleRelease       # app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:recordRoborazziDebug  # renders the screenshots in app/screenshots/
 ```
@@ -83,4 +83,4 @@ The project has two modules. `core` is plain Kotlin and holds the logic that can
 
 ## Credits
 
-Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed CC BY 4.0. Fonts (Bebas Neue, Fraunces, Inter, JetBrains Mono, Orbitron, Space Grotesk) are under the SIL Open Font License 1.1; their license texts are in [`licenses/fonts/`](licenses/fonts/). The pet and room art is drawn in code.
+Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed CC BY 4.0. Air quality from the Copernicus Atmosphere Monitoring Service (CAMS), via Open-Meteo. Fonts (Bebas Neue, Fraunces, Inter, JetBrains Mono, Orbitron, Space Grotesk) are under the SIL Open Font License 1.1; their license texts are in [`licenses/fonts/`](licenses/fonts/). The pet and room art is drawn in code.

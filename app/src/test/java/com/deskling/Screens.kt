@@ -1,6 +1,7 @@
 package com.deskling
 
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
@@ -31,6 +32,11 @@ import com.deskling.core.RainPoint
 import com.deskling.core.Slot
 import com.deskling.core.Species
 import com.deskling.core.WeatherSnapshot
+import com.deskling.core.AirQuality
+import com.deskling.core.AqiScale
+import com.deskling.core.HomeWidget
+import com.deskling.core.HomeWidgets
+import com.deskling.core.WidgetLayout
 import com.deskling.data.StickyNote
 import com.deskling.alarm.AlarmScreen
 import com.deskling.core.AmbientMode
@@ -100,6 +106,9 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         val ringing: Boolean = false,
         val hidden: Set<String> = emptySet(),
         val use24h: Boolean = true,
+        val widgets: HomeWidgets = HomeWidgets(),
+        val aqi: AqiScale = AqiScale.US,
+        val air: AirQuality? = AirQuality(0, usAqi = 42, europeanAqi = 28, pm25 = 8.3, pm10 = 14.0, uvNow = 1.2, uvPeak = 1.6),
     )
 
     @Before fun tz() {
@@ -116,7 +125,7 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             it.copy(
                 themeId = s.theme, firstRunDone = !s.firstRun, place = Place("London", 51.5072, -0.1276, "England", "United Kingdom", "Europe/London"),
                 icsLinks = listOf("https://calendar.invalid/basic.ics"), worldClocks = listOf("America/New_York", "Asia/Kolkata", "Asia/Tokyo"),
-                hiddenPanels = s.hidden, use24h = s.use24h,
+                hiddenPanels = s.hidden, use24h = s.use24h, homeWidgets = s.widgets, aqiScale = s.aqi,
             )
         }
         val base = now.toEpochSecond() - now.toEpochSecond() % 900
@@ -128,6 +137,7 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
                 daily = listOf(DayPoint(now.toLocalDate().atStartOfDay(zone).toEpochSecond(), 61, 9.2, 3.1,
                     now.toLocalDate().atTime(8, 1).atZone(zone).toEpochSecond(), now.toLocalDate().atTime(15, 51).atZone(zone).toEpochSecond(), 80, 1.1)),
                 minutely = (0 until 24).map { RainPoint(base + it * 900L, if (it in 3..6) 0.4 else 0.0) },
+                air = s.air?.copy(fetchedAt = now.toInstant().toEpochMilli(), uvPeakAt = s.air.uvPeakAt ?: now.toLocalDate().atTime(12, 0).atZone(zone).toEpochSecond()),
             )
         }
         val d = now.toLocalDate()
@@ -176,15 +186,25 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Sticky note", ignoreCase = true).assertIsDisplayed()
-        compose.onNodeWithTag("glance").performTouchInput { swipeLeft() }
+        // Default grid: World clocks, Countdowns and Sticky note on the left; Air & UV and Sky on the right.
+        compose.onNodeWithText("World clocks", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Air & UV", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithTag("glance0").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Countdowns", ignoreCase = true).assertIsDisplayed()
+        // The right spot didn't move, and we're still on the home panel.
+        compose.onNodeWithText("Air & UV", ignoreCase = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Monday, 14 December").onFirst().assertIsDisplayed()
+        compose.onNodeWithTag("glance0").performTouchInput { swipeRight() }
         compose.waitForIdle()
         compose.onNodeWithText("World clocks", ignoreCase = true).assertIsDisplayed()
-        // Still on the home panel.
-        compose.onAllNodesWithText("Monday, 14 December").onFirst().assertIsDisplayed()
-        compose.onNodeWithTag("glance").performTouchInput { swipeRight() }
+        compose.onNodeWithTag("glance1").performTouchInput { swipeLeft() }
         compose.waitForIdle()
-        compose.onNodeWithText("Sticky note", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithText("Sky & time", ignoreCase = true).assertIsDisplayed()
+        // A long press opens the widget editor.
+        compose.onNodeWithTag("glance1").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Two side by side").assertIsDisplayed()
     }
 
     @Test fun allScreens() {
@@ -218,7 +238,16 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             Shot("26_change_pet", settings = true, tap = "Desk pet>Change pet…"),
             Shot("27_change_pet_confirm", settings = true, tap = "Desk pet>Change pet…>Continue"),
             Shot("28_settings_panels", settings = true, tap = "Panels", hidden = setOf("PHOTOS")),
-            Shot("29_home_sky", theme = "minimal", hidden = setOf("PHOTOS"), tap = "~glance3", use24h = false, hour = 16, minute = 21),
+            Shot("29_home_sky", theme = "minimal", hidden = setOf("PHOTOS"), tap = "~glance1:1", use24h = false, hour = 16, minute = 21),
+            Shot("30_home_one_large", widgets = HomeWidgets(layout = WidgetLayout.ONE, single = listOf(HomeWidget.AIR, HomeWidget.CLOCKS))),
+            Shot("31_home_air_poor", theme = "neon", aqi = AqiScale.EUROPEAN, widgets = HomeWidgets(layout = WidgetLayout.ONE, single = listOf(HomeWidget.AIR)),
+                air = AirQuality(0, usAqi = 168, europeanAqi = 72, pm25 = 61.0, pm10 = 88.0, uvNow = 7.6, uvPeak = 9.1, uvPeakAt = null)),
+            Shot("32_home_air_compact", theme = "paper", air = AirQuality(0, usAqi = 124, europeanAqi = 55, pm25 = 44.0, pm10 = 60.0, uvNow = 6.2, uvPeak = 8.0)),
+            Shot("33_home_grid_mix", theme = "flip", widgets = HomeWidgets(left = listOf(HomeWidget.NOTE), right = listOf(HomeWidget.COUNTDOWNS, HomeWidget.SKY)), tap = "~glance1:1"),
+            Shot("34_home_empty_spot", widgets = HomeWidgets(left = listOf(HomeWidget.SKY), right = emptyList())),
+            Shot("35_widget_editor", tap = "~long0"),
+            Shot("36_settings_widgets", settings = true, tap = "Home widgets"),
+            Shot("37_settings_weather", settings = true, tap = "Weather"),
         )
         val only = System.getProperty("shots")?.takeIf { it.isNotBlank() }?.split(',')?.toSet()
         var current by mutableStateOf<Shot?>(null)
@@ -243,8 +272,11 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             current = s
             compose.waitForIdle()
             s.tap?.split('>')?.forEach { t ->
-                if (t.startsWith("~glance")) repeat(t.removePrefix("~glance").toInt()) {
-                    compose.onNodeWithTag("glance").performTouchInput { swipeLeft() }; compose.waitForIdle()
+                if (t.startsWith("~glance")) {
+                    val (spot, n) = t.removePrefix("~glance").split(':').map { it.toInt() }
+                    repeat(n) { compose.onNodeWithTag("glance$spot").performTouchInput { swipeLeft() }; compose.waitForIdle() }
+                } else if (t.startsWith("~long")) {
+                    compose.onNodeWithTag("glance" + t.removePrefix("~long")).performTouchInput { longClick() }
                 } else compose.onAllNodesWithText(t).onFirst().also { n -> runCatching { n.performScrollTo() } }.performClick()
                 compose.waitForIdle()
             }
