@@ -1,5 +1,6 @@
 package com.deskling.data
 
+import com.deskling.core.CalendarLinks
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -115,6 +116,29 @@ class CalendarRepo(private val context: Context, private val stores: Stores) {
         return out
     }
 
+    /** Why one calendar link couldn't be read, in words for the settings screen. */
+    class LinkProblem(val index: Int, val message: String)
+
+    var problems: List<LinkProblem> = emptyList()
+        private set
+
+    private suspend fun fetchLink(link: String): String {
+        val url = CalendarLinks.normalize(link) ?: throw IOException("Not a web link")
+        val body = try {
+            Http.get(url, 25_000)
+        } catch (e: IOException) {
+            if (CalendarLinks.isGooglePublic(url) && e.message?.startsWith("HTTP 4") == true) throw PrivateCalendar()
+            throw e
+        }
+        if (!body.contains("BEGIN:VCALENDAR")) {
+            if (CalendarLinks.isGooglePublic(url)) throw PrivateCalendar()
+            throw IOException("That link opens a web page, not a calendar feed")
+        }
+        return body
+    }
+
+    private class PrivateCalendar : IOException("private")
+
     /** Reloads every source; keeps cached events for any source that fails (e.g. offline). */
     suspend fun refresh(settings: Settings): Result<Int> = runCatching {
         val zone = ZoneId.systemDefault()
@@ -123,11 +147,20 @@ class CalendarRepo(private val context: Context, private val stores: Stores) {
         val cached = stores.events.value
         val all = ArrayList<CalEvent>()
         if (settings.useDeviceCalendar) all += withContext(Dispatchers.IO) { deviceEvents(from, to, settings.hiddenCalendarIds, zone) }
+        val found = ArrayList<LinkProblem>()
         for ((i, link) in settings.icsLinks.withIndex()) {
             val src = "link$i"
-            val parsed = runCatching { IcsParser.parse(Http.get(link, 25_000), from, to, zone, src) }
+            val parsed = runCatching { IcsParser.parse(fetchLink(link), from, to, zone, src) }
+            parsed.exceptionOrNull()?.let { e ->
+                found += LinkProblem(i, when {
+                    e is PrivateCalendar -> "This Google calendar is private, so its share link can't be read. In Google Calendar on a computer, open Settings › your calendar › \"Secret address in iCal format\" and add that link instead. Or turn on phone calendars above."
+                    e is java.net.UnknownHostException || e is java.net.SocketTimeoutException -> "Couldn't reach it. Check the internet connection."
+                    else -> e.message ?: "Couldn't read it"
+                })
+            }
             all += parsed.getOrElse { cached.filter { it.source == src } }
         }
+        problems = found
         val sorted = all.sortedBy { it.startMs }
         stores.events.update { sorted }
         sorted.size

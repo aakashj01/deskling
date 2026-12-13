@@ -103,7 +103,7 @@ class AlarmActivity : ComponentActivity() {
             val snoozeMin = alarms.firstOrNull { it.id == id }?.snoozeMinutes ?: 9
             val theme = Themes.byId(settings.themeId)
             val look = DeskLook(theme, AmbientMode.DAY, theme.day, settings.use24h, false, settings.fahrenheit)
-            CompositionLocalProvider(LocalLook provides look) {
+            CompositionLocalProvider(LocalLook provides look, androidx.compose.ui.platform.LocalDensity provides com.deskling.ui.cappedFontScale(androidx.compose.ui.platform.LocalDensity.current)) {
                 MaterialTheme(colorScheme = look.palette.materialScheme(), typography = deskTypography(look)) {
                     WaveDetector(enabled = settings.waveGesture) { AlarmActions.snooze(this, id, label); finish() }
                     AlarmScreen(

@@ -95,7 +95,7 @@ object Themes {
         evening = Palette(Color(0xFF111111), Color(0xFF0A0A0A), Color(0x14FFFFFF), Color(0xFFF2F2F2), Color(0xFF8F8F8F), Color(0xFFFF7A50), Color(0xFF59B4D9)),
     )
     val flip = DeskTheme(
-        id = "flip", name = "Flip", tagline = "Mechanical split-flap cards",
+        id = "flip", name = "Flip", tagline = "Split-flap cards",
         clockFont = Fonts.bebas, uiFont = Fonts.inter, clockWeight = FontWeight.Normal,
         clockStyle = ClockStyle.FLIP, backdrop = Backdrop.FLIP,
         day = Palette(Color(0xFFD8D2C8), Color(0xFFC4BCB0), Color(0x14000000), Color(0xFF1C1C1C), Color(0xFF5F5850), Color(0xFFE8962E), Color(0xFF3D7A6E), isLight = true),
@@ -116,7 +116,7 @@ object Themes {
         evening = Palette(Color(0xFF29221B), Color(0xFF1C1813), Color(0x14FFFFFF), Color(0xFFEFE3CE), Color(0xFFB09C82), Color(0xFFE07A55), Color(0xFF7FB3A2)),
     )
     val terminal = DeskTheme(
-        id = "terminal", name = "Terminal", tagline = "Green phosphor and scanlines",
+        id = "terminal", name = "Terminal", tagline = "Green phosphor glow",
         clockFont = Fonts.mono, uiFont = Fonts.mono, clockWeight = FontWeight(300),
         clockStyle = ClockStyle.TERMINAL, backdrop = Backdrop.TERMINAL,
         day = Palette(Color(0xFF040A05), Color(0xFF071209), Color(0x1A39FF6A), Color(0xFF45FF77), Color(0xFF22A84A), Color(0xFFB6FF3B), Color(0xFF3BE8FF), glow = Color(0xFF39FF6A)),

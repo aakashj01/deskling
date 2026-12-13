@@ -1,5 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.deskling.ui.alarms
 
+import androidx.compose.foundation.layout.FlowRow
+import com.deskling.ui.components.SplitOrStack
+import com.deskling.ui.components.isNarrow
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -279,10 +284,17 @@ private fun AlarmEditor(alarm: Alarm, isNew: Boolean, use24h: Boolean, onSave: (
     val now = rememberNow(30_000)
     val draft = alarm.copy(hour = hour, minute = minute, days = days, label = label.trim(), sunrise = sunrise, gentle = gentle, snoozeMinutes = snoozeMin, enabled = true)
 
-    DeskSheet(if (isNew) "New alarm" else "Edit alarm", onClose) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+    val narrow = isNarrow()
+    val saveRow: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!isNew) TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFE57373)) }
+            Button(onClick = { onSave(draft) }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Save", fontSize = 16.sp) }
+        }
+    }
+    DeskSheet(if (isNew) "New alarm" else "Edit alarm", onClose, actions = { if (narrow) saveRow() }) {
+        SplitOrStack(narrow, firstWidth = 260.dp, gap = 28.dp, first = { m ->
             // time
-            Column(Modifier.width(260.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (use24h) {
                         WheelPicker(24, alarm.hour, { "%02d".format(it) }, { hour = it }, Modifier.width(84.dp))
@@ -302,32 +314,32 @@ private fun AlarmEditor(alarm: Alarm, isNew: Boolean, use24h: Boolean, onSave: (
                 Spacer(Modifier.height(8.dp))
                 val ring = AlarmMath.nextTrigger(draft, now)
                 SubText(ring?.let { "Rings in " + untilText(Duration.between(now, it)) } ?: "", size = 13.sp)
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!isNew) TextButton(onClick = onDelete) { Text("Delete", color = Color(0xFFE57373)) }
-                    Button(onClick = { onSave(draft) }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Save", fontSize = 16.sp) }
+                if (!narrow) {
+                    Spacer(Modifier.weight(1f))
+                    saveRow()
                 }
             }
+        }, second = { m ->
             // options
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(if (narrow) m else m.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (narrow) Arrangement.SpaceBetween else Arrangement.spacedBy(6.dp)) {
                     val names = listOf("M", "T", "W", "T", "F", "S", "S")
                     for (d in 1..7) {
                         val on = d in days
                         Box(
-                            Modifier.size(38.dp).clip(CircleShape).background(if (on) p.accent else p.text.copy(alpha = 0.07f))
+                            Modifier.size(if (narrow) 36.dp else 38.dp).clip(CircleShape).background(if (on) p.accent else p.text.copy(alpha = 0.07f))
                                 .clickable { days = if (on) days - d else days + d },
                             contentAlignment = Alignment.Center,
                         ) { DeskText(names[d - 1], size = 14.sp, weight = FontWeight.SemiBold, color = if (on) Color.White else p.text) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Choice("Once", days.isEmpty()) { days = emptySet() }
                     Choice("Weekdays", days == setOf(1, 2, 3, 4, 5)) { days = setOf(1, 2, 3, 4, 5) }
                     Choice("Weekends", days == setOf(6, 7)) { days = setOf(6, 7) }
                     Choice("Every day", days.size == 7) { days = (1..7).toSet() }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SubText("Snooze", size = 14.sp, modifier = Modifier.width(64.dp))
                     for (m in listOf(5, 9, 10, 15)) Choice("$m min", snoozeMin == m) { snoozeMin = m }
                 }
@@ -335,7 +347,7 @@ private fun AlarmEditor(alarm: Alarm, isNew: Boolean, use24h: Boolean, onSave: (
                 ToggleRow(Icons.Rounded.WbTwilight, "Sunrise glow", "Screen warms up for 15 minutes before", sunrise) { sunrise = it }
                 ToggleRow(Icons.Rounded.VolumeUp, "Gentle volume", "Starts soft, grows over a minute", gentle) { gentle = it }
             }
-        }
+        })
     }
 }
 

@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.deskling.ui.photos
 
+import androidx.compose.foundation.layout.FlowRow
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -289,10 +292,10 @@ private fun EmptyPhotos(onFolder: () -> Unit, onPhotos: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 SubText(
                     "Pick a folder (say, Camera or a shared album synced to this phone) and new photos join the deck on their own. Or hand-pick a few favourites.",
-                    size = 13.sp, maxLines = 3,
+                    size = 13.sp, maxLines = 4,
                 )
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = onFolder, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) {
                         Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Choose a folder")
                     }

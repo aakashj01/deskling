@@ -1,5 +1,14 @@
 package com.deskling.ui.components
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,8 +118,11 @@ fun DeskText(
 }
 
 @Composable
-fun SubText(text: String, modifier: Modifier = Modifier, size: TextUnit = 13.sp, maxLines: Int = 1) =
-    DeskText(text, modifier, size, color = LocalLook.current.palette.subtext, maxLines = maxLines)
+fun SubText(text: String, modifier: Modifier = Modifier, size: TextUnit = 13.sp, maxLines: Int = 1, align: TextAlign? = null) =
+    DeskText(
+        text, modifier, size, color = LocalLook.current.palette.subtext, maxLines = maxLines,
+        style = if (align != null) TextStyle(textAlign = align) else TextStyle.Default,
+    )
 
 @Composable
 fun Pill(
@@ -143,4 +155,35 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier, color: Color = L
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     DeskText(text.uppercase(), modifier.padding(bottom = 6.dp), size = 11.sp, weight = FontWeight.SemiBold,
         color = LocalLook.current.palette.subtext, style = TextStyle(letterSpacing = 1.6.sp))
+}
+
+/** True on a phone held upright (or any screen under 600 dp wide): layouts stack instead of sitting side by side. */
+@Composable
+fun isNarrow(): Boolean = LocalConfiguration.current.screenWidthDp < 600
+
+/**
+ * Two parts side by side on wide screens ([first] is [firstWidth] wide, [second] takes the rest),
+ * or stacked in one scrolling column on narrow ones.
+ */
+@Composable
+fun SplitOrStack(
+    narrow: Boolean,
+    firstWidth: Dp,
+    gap: Dp = 24.dp,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    if (narrow) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            first(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(gap))
+            second(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+        }
+    } else {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            first(Modifier.width(firstWidth).fillMaxHeight())
+            second(Modifier.weight(1f).fillMaxHeight())
+        }
+    }
 }

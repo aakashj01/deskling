@@ -1,5 +1,21 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.deskling.ui.home
 
+import androidx.compose.ui.platform.testTag
+import com.deskling.ui.components.LocalStillFrames
+import com.deskling.ui.components.FitClock
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -99,21 +115,25 @@ fun HomePanel(vm: DeskViewModel, ambient: Ambient, nextRingMs: Long?, onOpen: (P
     var editNote by remember { mutableStateOf(false) }
     var editCountdowns by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 20.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 20.dp)) {
         val portrait = maxHeight > maxWidth
-        val clockSize = if (portrait) (maxWidth.value * 0.22f).sp else minOf(maxHeight.value * 0.36f, maxWidth.value * 0.6f / 2.9f).sp
 
         val left: @Composable (Modifier) -> Unit = { mod ->
-            Column(mod, verticalArrangement = Arrangement.Center) {
+            Column(mod) {
                 DeskText(
                     now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
                     size = 20.sp, weight = FontWeight.Medium, color = look.palette.subtext,
                 )
-                BigClock(now.toLocalTime(), clockSize)
-                Spacer(Modifier.height(10.dp))
+                // The clock takes every bit of room the rest of the column leaves free.
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    FitClock(now.toLocalTime(), Modifier.fillMaxSize())
+                }
                 WeatherRow(weather, settings.place?.name, now.toInstant(), onSettings)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     EventPill(status, events, now.toLocalDate(), onClick = { onOpen(Panel.CALENDAR) })
                     if (nextRingMs != null) {
                         val t = Instant.ofEpochMilli(nextRingMs).atZone(zone)
@@ -131,23 +151,27 @@ fun HomePanel(vm: DeskViewModel, ambient: Ambient, nextRingMs: Long?, onOpen: (P
                     }
                 }
                 if (events.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    BusyBar(events, now.toLocalDate(), zone, now.toInstant(), Modifier.fillMaxWidth(0.92f))
+                    Spacer(Modifier.height(12.dp))
+                    BusyBar(events, now.toLocalDate(), zone, now.toInstant(), Modifier.fillMaxWidth(0.94f))
                 }
             }
         }
-        val right: @Composable (Modifier) -> Unit = { mod ->
-            Column(mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlanceCarousel(vm, Modifier.weight(1f).fillMaxWidth(), onNote = { editNote = true }, onCountdowns = { editCountdowns = true }, onSettings = onSettings)
-                PetPeek(vm, ambient, status, weather, nextRingMs, Modifier.weight(1f).fillMaxWidth()) { onOpen(Panel.PET) }
-            }
+        val glance: @Composable (Modifier) -> Unit = { mod ->
+            GlanceCarousel(vm, mod, onNote = { editNote = true }, onCountdowns = { editCountdowns = true }, onSettings = onSettings)
         }
-        if (portrait) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            left(Modifier.fillMaxWidth())
-            right(Modifier.fillMaxWidth().weight(1f))
-        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        val peek: @Composable (Modifier) -> Unit = { mod ->
+            PetPeek(vm, ambient, status, weather, nextRingMs, mod) { onOpen(Panel.PET) }
+        }
+        if (portrait) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            left(Modifier.fillMaxWidth().weight(1.25f))
+            glance(Modifier.fillMaxWidth().weight(0.85f))
+            peek(Modifier.fillMaxWidth().weight(0.7f))
+        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             left(Modifier.weight(1.55f).fillMaxHeight())
-            right(Modifier.weight(1f).fillMaxHeight().padding(top = 28.dp))
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                glance(Modifier.weight(1.1f).fillMaxWidth())
+                peek(Modifier.weight(0.9f).fillMaxWidth())
+            }
         }
     }
     if (editNote) NoteEditor(vm, onClose = { editNote = false })
@@ -166,7 +190,10 @@ private fun WeatherRow(w: WeatherSnapshot?, placeName: String?, now: Instant, on
     }
     if (w == null) { SubText("Fetching weather for $placeName…", size = 15.sp); return }
     val today = w.daily.firstOrNull()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         WeatherGlyph(w.condition, w.current.isDay, 44.dp)
         DeskText(temp(w.current.temp), size = 30.sp, weight = FontWeight.Light)
         Column {
@@ -252,6 +279,7 @@ private fun GlanceCarousel(vm: DeskViewModel, modifier: Modifier, onNote: () -> 
     val countdowns by vm.stores.countdowns.flow.collectAsStateWithLifecycle()
     val note by vm.stores.note.flow.collectAsStateWithLifecycle()
     val now = rememberNow(1000)
+    val look = LocalLook.current
     val cards = buildList {
         if (note.strokes.isNotEmpty()) add(Glance.NOTE)
         if (settings.worldClocks.isNotEmpty()) add(Glance.CLOCKS)
@@ -259,28 +287,56 @@ private fun GlanceCarousel(vm: DeskViewModel, modifier: Modifier, onNote: () -> 
         add(Glance.SKY)
         if (note.strokes.isEmpty()) add(Glance.NOTE)
     }
-    var manual by remember { mutableStateOf(0) }
-    val idx = ((now.toEpochSecond() / 12 + manual) % cards.size).toInt()
-    val card = cards[idx]
-    GlassCard(modifier, onClick = {
-        when (card) {
-            Glance.NOTE -> onNote()
-            Glance.COUNTDOWNS -> onCountdowns()
-            Glance.CLOCKS -> onSettings()
-            Glance.SKY -> manual++
-        }
-    }) {
-        AnimatedContent(card, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "glance") { c ->
-            when (c) {
-                Glance.CLOCKS -> WorldClocks(settings.worldClocks)
-                Glance.COUNTDOWNS -> Countdowns(countdowns, now.toLocalDate())
-                Glance.SKY -> SkyCard(vm)
-                Glance.NOTE -> NoteCard(note)
+    val pager = rememberPagerState { cards.size }
+    val dragged by pager.interactionSource.collectIsDraggedAsState()
+    var lastSwipe by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(dragged) { if (dragged) lastSwipe = System.currentTimeMillis() }
+    // Turn to the next card every 15 s, but leave it alone for a minute after someone swipes.
+    val still = LocalStillFrames.current
+    LaunchedEffect(cards.size) {
+        if (still) return@LaunchedEffect
+        while (true) {
+            delay(15_000)
+            if (System.currentTimeMillis() - lastSwipe > 60_000 && !pager.isScrollInProgress) {
+                pager.animateScrollToPage((pager.currentPage + 1) % cards.size, animationSpec = tween(700))
             }
         }
-        Row(Modifier.align(Alignment.BottomEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            cards.indices.forEach { i ->
-                Box(Modifier.size(5.dp).clip(CircleShape).background(LocalLook.current.palette.text.copy(alpha = if (i == idx) 0.7f else 0.2f)))
+    }
+    GlassCard(modifier, padding = 0.dp) {
+        Column(Modifier.fillMaxSize()) {
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("glance"), key = { cards[it] }) { i ->
+                val c = cards[i]
+                Box(
+                    Modifier.fillMaxSize()
+                        .clickable {
+                            when (c) {
+                                Glance.NOTE -> onNote()
+                                Glance.COUNTDOWNS -> onCountdowns()
+                                Glance.CLOCKS -> onSettings()
+                                Glance.SKY -> {}
+                            }
+                        }
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                ) {
+                    when (c) {
+                        Glance.CLOCKS -> WorldClocks(settings.worldClocks)
+                        Glance.COUNTDOWNS -> Countdowns(countdowns, now.toLocalDate())
+                        Glance.SKY -> SkyCard(vm)
+                        Glance.NOTE -> NoteCard(note)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().height(22.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cards.indices.forEach { i ->
+                    val selected = i == pager.currentPage
+                    Box(
+                        Modifier.padding(horizontal = 3.dp).size(width = if (selected) 14.dp else 5.dp, height = 5.dp).clip(CircleShape)
+                            .background(look.palette.text.copy(alpha = if (selected) 0.65f else 0.22f)),
+                    )
+                }
             }
         }
     }
@@ -339,7 +395,7 @@ private fun SkyCard(vm: DeskViewModel) {
     val moon = MoonCalc.phase(now.toInstant())
     val zone = ZoneId.systemDefault()
     val today = weather?.daily?.firstOrNull()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionLabel("Sky & time")
         Row(verticalAlignment = Alignment.CenterVertically) {
             MoonDisc(moon.phase, 34.dp)

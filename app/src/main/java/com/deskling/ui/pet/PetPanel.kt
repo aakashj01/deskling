@@ -1,5 +1,14 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.deskling.ui.pet
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import com.deskling.ui.components.isNarrow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -428,13 +437,6 @@ fun CoinGlyph(modifier: Modifier = Modifier) {
 // ----------------------------------------------------------------------------- sheets
 
 @Composable
-private fun SheetFrame(title: String, onClose: () -> Unit, content: @Composable RowScope.() -> Unit) {
-    DeskSheet(title, onClose) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp), content = content)
-    }
-}
-
-@Composable
 private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
     val p = LocalLook.current.palette
     val scope = rememberCoroutineScope()
@@ -445,14 +447,13 @@ private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
     val sel = selected?.let(PetEngine::item)
     val wearable = { s: Slot -> s == Slot.NECK || s == Slot.HEAD || s == Slot.FACE }
 
-    SheetFrame("Shop", onClose) {
-        // Left: try-on preview and the buy button.
-        Column(Modifier.width(230.dp).fillMaxHeight()) {
+    val preview: @Composable (Modifier, Modifier) -> Unit = { mod, figureMod ->
+        Column(mod) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoinGlyph(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
                 DeskText("${pet.coins} coins", size = 16.sp, weight = FontWeight.Medium)
             }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Box(figureMod.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 if (sel == null || wearable(sel.slot)) {
                     val preview = if (sel != null) pet.copy(equipped = pet.equipped + (sel.slot to sel.id)) else pet
                     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(p.text.copy(alpha = 0.05f))) {
@@ -487,9 +488,10 @@ private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
                 SubText(message ?: "Tap an item to try it on. Tap what you own to wear it.", size = 12.sp, maxLines = 3)
             }
         }
-        // Right: categories and items.
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    }
+    val catalogue: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (s in listOf(Slot.HEAD, Slot.FACE, Slot.NECK, Slot.TOY, Slot.BED, Slot.BACKDROP)) {
                     val on = s == slot
                     Box(
@@ -509,6 +511,21 @@ private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (isNarrow()) {
+        DeskSheet("Shop", onClose) {
+            preview(Modifier.fillMaxWidth(), Modifier.height(190.dp))
+            Spacer(Modifier.height(8.dp))
+            catalogue(Modifier.fillMaxWidth().weight(1f))
+        }
+    } else {
+        DeskSheet("Shop", onClose) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                preview(Modifier.width(230.dp).fillMaxHeight(), Modifier.weight(1f))
+                catalogue(Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
@@ -547,8 +564,8 @@ private fun ItemCard(item: ShopItem, pet: PetState, level: Int, selected: Boolea
 @Composable
 private fun BadgeSheet(pet: PetState, onClose: () -> Unit) {
     val c = pet.counters
-    SheetFrame("Badges", onClose) {
-        Column(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val stats: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SectionLabel("Together")
             StatLine("Focus sessions", "${c.focusSessions}")
             StatLine("Focus minutes", "${c.focusMinutes}")
@@ -557,23 +574,31 @@ private fun BadgeSheet(pet: PetState, onClose: () -> Unit) {
             StatLine("Pets and treats", "${c.pets} · ${c.treats}")
             Spacer(Modifier.height(8.dp))
             SectionLabel("How to earn")
-            SubText("Focus session: 2 XP a minute + coins", size = 12.sp)
-            SubText("Up at the first alarm: 30 XP, 15 coins", size = 12.sp)
-            SubText("Visit each day: streak bonus coins", size = 12.sp)
+            SubText("Focus session: 2 XP a minute + coins", size = 12.sp, maxLines = 2)
+            SubText("Up at the first alarm: 30 XP, 15 coins", size = 12.sp, maxLines = 2)
+            SubText("Visit each day: streak bonus coins", size = 12.sp, maxLines = 2)
+            Spacer(Modifier.height(8.dp))
         }
-        LazyVerticalGrid(GridCells.Adaptive(170.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(PetEngine.BADGES, key = { it.id }) { b ->
-                val earned = b.id in pet.badges
-                val p = LocalLook.current.palette
-                Row(
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(p.text.copy(alpha = if (earned) 0.08f else 0.04f)).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Medal(earned, Modifier.size(46.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        DeskText(b.name, size = 14.sp, weight = FontWeight.SemiBold, color = if (earned) p.text else p.subtext)
-                        SubText(b.description, size = 11.sp, maxLines = 2)
+    }
+    val narrow = isNarrow()
+    DeskSheet("Badges", onClose) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (!narrow) Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState())) { stats() }
+            LazyVerticalGrid(GridCells.Adaptive(190.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (narrow) item(span = { GridItemSpan(maxLineSpan) }) { stats() }
+                items(PetEngine.BADGES, key = { it.id }) { b ->
+                    val earned = b.id in pet.badges
+                    val p = LocalLook.current.palette
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 78.dp).clip(RoundedCornerShape(18.dp)).background(p.text.copy(alpha = if (earned) 0.08f else 0.04f)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Medal(earned, Modifier.size(46.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            DeskText(b.name, size = 14.sp, weight = FontWeight.SemiBold, color = if (earned) p.text else p.subtext, maxLines = 2)
+                            SubText(b.description, size = 12.sp, maxLines = 3)
+                        }
                     }
                 }
             }
@@ -635,15 +660,40 @@ private fun AdoptScreen(vm: DeskViewModel) {
     var name by remember { mutableStateOf("") }
     val finalName = name.trim().ifBlank { suggestedNames.getValue(species) }
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         DeskText("Adopt a desk pet", size = 28.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        SubText("It grows when you focus, get up on time and say hello each day. It never gets sick or sad; when you're away it naps.", size = 14.sp, maxLines = 2)
+        SubText("It grows when you focus, get up on time and say hello each day. It never gets sick or sad; when you're away it naps.", size = 14.sp, maxLines = 3, modifier = Modifier.widthIn(max = 640.dp))
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        val narrow = isNarrow()
+        if (narrow) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (s in Species.entries) {
+                val on = s == species
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.fillMaxWidth().clip(shape).background(if (on) p.accent.copy(alpha = 0.16f) else p.card)
+                        .border(if (on) 2.dp else 1.dp, if (on) p.accent else p.text.copy(alpha = 0.08f), shape)
+                        .clickable { species = s }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(86.dp)) {
+                        PetFigure(
+                            PetState(adopted = true, species = s, name = s.label, equipped = emptyMap()),
+                            if (on) Mood.HAPPY else Mood.CONTENT, Modifier.fillMaxSize(),
+                            stageOverride = LifeStage.BABY, showParticles = false,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
+                        SubText(s.blurb, size = 13.sp, maxLines = 2)
+                    }
+                }
+            }
+        } else Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             for (s in Species.entries) {
                 val on = s == species
                 val shape = RoundedCornerShape(22.dp)
@@ -661,20 +711,23 @@ private fun AdoptScreen(vm: DeskViewModel) {
                         )
                     }
                     DeskText(s.label, size = 17.sp, weight = FontWeight.SemiBold)
-                    SubText(s.blurb, size = 12.sp, maxLines = 2)
+                    SubText(s.blurb, size = 12.sp, maxLines = 3)
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(16) },
                 label = { Text("Name") }, placeholder = { Text(suggestedNames.getValue(species)) },
-                singleLine = true, modifier = Modifier.width(240.dp),
+                singleLine = true, modifier = if (narrow) Modifier.fillMaxWidth() else Modifier.width(240.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { vm.adopt(species, finalName) }),
             )
-            Button(onClick = { vm.adopt(species, finalName) }, colors = ButtonDefaults.buttonColors(containerColor = p.accent), modifier = Modifier.height(52.dp)) {
+            Button(onClick = { vm.adopt(species, finalName) }, colors = ButtonDefaults.buttonColors(containerColor = p.accent), modifier = (if (narrow) Modifier.fillMaxWidth() else Modifier).height(52.dp)) {
                 Text("Adopt $finalName", fontFamily = LocalLook.current.theme.uiFont, fontSize = 16.sp)
             }
         }

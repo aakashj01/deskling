@@ -1,5 +1,17 @@
 package com.deskling.ui.components
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.deskling.ui.theme.LocalLook
 import kotlin.math.abs
 
+/** The window's size in pixels, provided at the top of the app so sheets can cover all of it. */
+val LocalWindowSizePx = staticCompositionLocalOf { IntSize.Zero }
+
 /**
  * A large in-app sheet over a dimmed screen: used for the shop, editors and pickers. Tapping
  * outside closes it.
@@ -57,27 +72,33 @@ fun DeskSheet(
 ) {
     val p = LocalLook.current.palette
     val none = remember { MutableInteractionSource() }
+    val narrow = isNarrow()
+    // Wherever the sheet is declared (inside a panel or at the top), it dims and centres on the whole window.
+    var origin by remember { mutableStateOf(IntOffset.Zero) }
+    val window = LocalWindowSizePx.current
     Box(
         Modifier
+            .onPlaced { val o = it.positionInRoot(); origin = IntOffset(o.x.roundToInt(), o.y.roundToInt()) }
             .layout { measurable, constraints ->
-                // Reach past the pager's top padding so the dimming covers the whole screen.
-                val extra = 16.dp.roundToPx()
-                val w = constraints.maxWidth + 2 * extra
-                val h = constraints.maxHeight + 2 * extra
-                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
-                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-extra, -extra) }
+                val w = if (window.width > 0) window.width else constraints.maxWidth
+                val h = if (window.height > 0) window.height else constraints.maxHeight
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-origin.x, -origin.y) }
             }
             .background(Color.Black.copy(alpha = 0.5f))
             .clickable(none, null, onClick = onClose)
-            .padding(16.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(if (narrow) 10.dp else 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 18.dp).clip(RoundedCornerShape(28.dp))
+            modifier.fillMaxSize()
+                .padding(horizontal = if (narrow) 0.dp else 28.dp, vertical = if (narrow) 8.dp else 10.dp)
+                .clip(RoundedCornerShape(if (narrow) 24.dp else 28.dp))
                 .background(Brush.linearGradient(listOf(lerp(p.bg1, p.card.copy(alpha = 1f), 0.15f), p.bg2)))
-                .border(1.dp, p.text.copy(alpha = 0.1f), RoundedCornerShape(28.dp))
+                .border(1.dp, p.text.copy(alpha = 0.1f), RoundedCornerShape(if (narrow) 24.dp else 28.dp))
                 .clickable(none, null) {}
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = if (narrow) 16.dp else 20.dp, vertical = 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 DeskText(title, size = 22.sp, weight = FontWeight.SemiBold)

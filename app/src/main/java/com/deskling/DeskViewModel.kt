@@ -39,6 +39,8 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
     var weatherStatus by mutableStateOf<String?>(null)
         private set
     var calendarStatus by mutableStateOf<String?>(null)
+    /** Link index → why it couldn't be read, from the last refresh. */
+    var calendarLinkProblems by mutableStateOf<Map<Int, String>>(emptyMap())
         private set
     var soundPreview by mutableStateOf(false)
         private set
@@ -83,6 +85,7 @@ class DeskViewModel(application: Application) : AndroidViewModel(application) {
         if (!s.useDeviceCalendar && s.icsLinks.isEmpty()) { stores.events.update { emptyList() }; return }
         val r = app.calendar.refresh(s)
         calendarStatus = r.exceptionOrNull()?.let { "Calendar offline" }
+        calendarLinkProblems = app.calendar.problems.associate { it.index to it.message }
     }
 
     fun refreshCalendar() { viewModelScope.launch { refreshCalendarNow() } }

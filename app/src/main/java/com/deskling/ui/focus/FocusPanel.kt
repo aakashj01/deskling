@@ -1,5 +1,7 @@
 package com.deskling.ui.focus
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -157,7 +159,7 @@ fun FocusPanel(vm: DeskViewModel) {
                         val reward = settings.focusMinutes * 2
                         SubText(
                             if (timer.running && !onBreak) "${pet.name} is focusing with you" else "Finish one: +$reward XP for ${pet.name}",
-                            size = 12.sp, maxLines = 2,
+                            size = 12.sp, maxLines = 2, align = TextAlign.Center,
                         )
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -226,7 +228,7 @@ private fun SoundCard(vm: DeskViewModel) {
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((kind, name) in Soundscape.KINDS) Choice(name, settings.focusSound == kind) { vm.setSound(kind, volume) }
             }
             if (settings.focusSound != "none") {
@@ -245,7 +247,7 @@ private fun LengthCard(focus: Int, rest: Int, onPick: (Int, Int) -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column {
             SectionLabel("Length")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((f, b) in listOf(15 to 3, 25 to 5, 45 to 10, 60 to 10)) Choice("$f / $b", focus == f && rest == b) { onPick(f, b) }
             }
         }

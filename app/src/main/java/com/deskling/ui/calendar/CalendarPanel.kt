@@ -81,6 +81,7 @@ fun CalendarPanel(vm: DeskViewModel, onSettings: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val portrait = maxHeight > maxWidth
+        val gridH = minOf(maxWidth, 360.dp)
         val grid: @Composable (Modifier) -> Unit = { m ->
             MonthGrid(month, today, selected, events, zone, m,
                 onMonth = { month = it },
@@ -93,7 +94,7 @@ fun CalendarPanel(vm: DeskViewModel, onSettings: () -> Unit) {
         }
         if (portrait) {
             Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                grid(Modifier.fillMaxWidth())
+                grid(Modifier.fillMaxWidth().height(gridH))
                 agenda(Modifier.fillMaxWidth().weight(1f))
             }
         } else {

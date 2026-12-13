@@ -1,5 +1,12 @@
 package com.deskling.ui.settings
 
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import com.deskling.ui.components.isNarrow
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
+import com.deskling.core.CalendarLinks
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -132,9 +139,44 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
     val p = LocalLook.current.palette
     val update: ((Settings) -> Settings) -> Unit = { vm.updateSettings(it) }
 
+    val narrow = isNarrow()
+    val body: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (section) {
+                Section.LOOK -> LookSection(settings, ambient, update)
+                Section.LIGHT -> LightSection(settings, ambient, update)
+                Section.WEATHER -> WeatherSection(vm, settings, update)
+                Section.CALENDAR -> CalendarSection(vm, settings, update)
+                Section.CLOCKS -> ClocksSection(settings, update) { countdowns = true }
+                Section.PET -> PetSection(vm)
+                Section.SETUP -> SetupSection(ambient, onApps)
+                Section.ABOUT -> AboutSection()
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
     DeskSheet("Settings", onClose) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.width(200.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (narrow) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (s in Section.entries) {
+                    val on = s == section
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (on) p.accent.copy(alpha = 0.16f) else p.text.copy(alpha = 0.05f))
+                            .clickable { section = s }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(s.icon, null, Modifier.size(16.dp), tint = if (on) p.accent else p.subtext)
+                        Spacer(Modifier.width(6.dp))
+                        DeskText(s.title, size = 13.sp, weight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+            body(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp))
+        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.width(224.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (s in Section.entries) {
                     val on = s == section
                     Row(
@@ -148,19 +190,7 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (section) {
-                    Section.LOOK -> LookSection(settings, ambient, update)
-                    Section.LIGHT -> LightSection(settings, ambient, update)
-                    Section.WEATHER -> WeatherSection(vm, settings, update)
-                    Section.CALENDAR -> CalendarSection(vm, settings, update)
-                    Section.CLOCKS -> ClocksSection(settings, update) { countdowns = true }
-                    Section.PET -> PetSection(vm)
-                    Section.SETUP -> SetupSection(ambient, onApps)
-                    Section.ABOUT -> AboutSection()
-                }
-                Spacer(Modifier.height(24.dp))
-            }
+            body(Modifier.weight(1f).fillMaxHeight())
         }
     }
     if (countdowns) CountdownEditor(vm) { countdowns = false }
@@ -221,8 +251,16 @@ private fun <T> ChoiceRow(title: String?, options: List<T>, selected: T, label: 
 private fun LookSection(s: Settings, ambient: Ambient, update: ((Settings) -> Settings) -> Unit) {
     Group("Theme") {
         val mode = if (ambient.mode == AmbientMode.NIGHT) AmbientMode.EVENING else ambient.mode
-        LazyVerticalGrid(GridCells.Adaptive(168.dp), Modifier.fillMaxWidth().height(250.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), userScrollEnabled = false) {
-            items(Themes.all, key = { it.id }) { t -> ThemeCard(t, mode, t.id == s.themeId) { update { it.copy(themeId = t.id) } } }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cols = (maxWidth / 168.dp).toInt().coerceIn(1, 3).coerceAtLeast(if (maxWidth >= 300.dp) 2 else 1)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (row in Themes.all.chunked(cols)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (t in row) Box(Modifier.weight(1f)) { ThemeCard(t, mode, t.id == s.themeId) { update { it.copy(themeId = t.id) } } }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
         }
         SubText("Each theme has a day and an evening look; it switches on its own with the room light.", size = 12.sp, maxLines = 2)
     }
@@ -362,23 +400,43 @@ private fun CalendarSection(vm: DeskViewModel, s: Settings, update: ((Settings) 
     }
     Group("Calendar links (iCal)") {
         var link by remember { mutableStateOf("") }
+        val p = LocalLook.current.palette
         for ((i, l) in s.icsLinks.withIndex()) {
+            val problem = vm.calendarLinkProblems[i]
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SubText(l, size = 12.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = { update { st -> st.copy(icsLinks = st.icsLinks.filterIndexed { j, _ -> j != i }) } }) {
-                    Icon(Icons.Rounded.Close, "Remove", tint = LocalLook.current.palette.subtext)
+                Icon(
+                    if (problem == null) Icons.Rounded.Event else Icons.Rounded.ErrorOutline, null,
+                    Modifier.size(18.dp), tint = if (problem == null) p.accent else Color(0xFFE5484D),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    DeskText(linkTitle(l), size = 14.sp)
+                    SubText(l, size = 11.sp)
+                    if (problem != null) DeskText(problem, size = 12.sp, color = Color(0xFFE5484D), maxLines = 4)
+                }
+                IconButton(onClick = { update { st -> st.copy(icsLinks = st.icsLinks.filterIndexed { j, _ -> j != i }) }; vm.refreshCalendar() }) {
+                    Icon(Icons.Rounded.Close, "Remove", tint = p.subtext)
                 }
             }
         }
+        val normalized = CalendarLinks.normalize(link)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(link, { link = it.trim() }, Modifier.weight(1f), singleLine = true, placeholder = { Text("https://… .ics") })
+            OutlinedTextField(link, { link = it.trim() }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Paste a calendar link") })
             Button(
-                onClick = { update { st -> st.copy(icsLinks = (st.icsLinks + link).distinct()) }; link = "" },
-                enabled = link.startsWith("http") || link.startsWith("webcal"),
-                colors = ButtonDefaults.buttonColors(containerColor = LocalLook.current.palette.accent),
+                onClick = {
+                    val add = normalized ?: return@Button
+                    update { st -> st.copy(icsLinks = (st.icsLinks + add).distinct()) }
+                    link = ""
+                    vm.refreshCalendar()
+                },
+                enabled = normalized != null,
+                colors = ButtonDefaults.buttonColors(containerColor = p.accent),
             ) { Text("Add") }
         }
-        SubText("In Google Calendar: Settings › your calendar › Secret address in iCal format. Outlook and iCloud have a similar \"publish\" or \"share\" link.", size = 12.sp, maxLines = 3)
+        SubText(
+            "Google Calendar: on a computer open Settings › your calendar › \"Secret address in iCal format\". A calendar's share link works only if the calendar is public. Outlook and iCloud have a similar \"publish\" link.",
+            size = 12.sp, maxLines = 4,
+        )
         vm.calendarStatus?.let { SubText(it, size = 12.sp) }
         OutlinedButton(onClick = { vm.refreshCalendar() }) { Text("Refresh now", color = LocalLook.current.palette.text) }
     }
@@ -537,19 +595,31 @@ fun WelcomeOverlay(vm: DeskViewModel, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     fun done() = scope.launch { vm.stores.settings.update { it.copy(firstRunDone = true) } }
     DeskSheet("Welcome to Deskling", onClose = { done() }) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tip(Modifier.weight(1f), Icons.Rounded.Swipe, "Swipe sideways", "Clock, pet, calendar, photos, focus timer and alarms each have a panel.")
-            Tip(Modifier.weight(1f), Icons.Rounded.Brightness6, "It follows the light", "Bright by day, softer in the evening, a dim red clock in the dark.")
-            Tip(Modifier.weight(1f), Icons.Rounded.WavingHand, "Wave, don't touch", "Wave over the top of the phone to flip panels, peek at night or snooze.")
-            Tip(Modifier.weight(1f), Icons.Rounded.Pets, "Adopt a pet", "It grows when you focus, get up on time and say hello each day.")
-        }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            SubText("Start with your city and calendar so the home screen fills in.", size = 13.sp, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = { done() }) { Text("Later", color = p.text) }
-            Spacer(Modifier.width(10.dp))
-            Button(onClick = { done(); onOpenSettings() }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Set up weather & calendar") }
+        val tips = listOf(
+            Triple(Icons.Rounded.Swipe, "Swipe sideways", "Clock, pet, calendar, photos, focus and alarms, one panel each."),
+            Triple(Icons.Rounded.Brightness6, "It follows the light", "Bright by day, softer at dusk, a dim red clock at night."),
+            Triple(Icons.Rounded.WavingHand, "Wave, don't touch", "Wave over the phone to flip panels or snooze."),
+            Triple(Icons.Rounded.Pets, "Adopt a pet", "It grows as you focus, get up on time and say hello."),
+        )
+        if (isNarrow()) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((icon, title, body) in tips) TipRow(icon, title, body)
+            }
+            SubText("Start with your city and calendar so the home screen fills in.", size = 13.sp, maxLines = 2, modifier = Modifier.padding(vertical = 8.dp))
+            Button(onClick = { done(); onOpenSettings() }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Set up weather & calendar") }
+            TextButton(onClick = { done() }, Modifier.fillMaxWidth()) { Text("Later", color = p.subtext) }
+        } else {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((icon, title, body) in tips) Tip(Modifier.weight(1f), icon, title, body)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                SubText("Start with your city and calendar so the home screen fills in.", size = 13.sp, maxLines = 2, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                OutlinedButton(onClick = { done() }) { Text("Later", color = p.text) }
+                Spacer(Modifier.width(10.dp))
+                Button(onClick = { done(); onOpenSettings() }, colors = ButtonDefaults.buttonColors(containerColor = p.accent)) { Text("Set up weather & calendar") }
+            }
         }
     }
 }
@@ -557,16 +627,45 @@ fun WelcomeOverlay(vm: DeskViewModel, onOpenSettings: () -> Unit) {
 @Composable
 private fun Tip(modifier: Modifier, icon: ImageVector, title: String, body: String) {
     val p = LocalLook.current.palette
-    GlassCard(modifier.fillMaxHeight(), padding = 18.dp) {
+    GlassCard(modifier.fillMaxHeight(), padding = 16.dp) {
         Column(Modifier.fillMaxHeight()) {
             Box(
-                Modifier.size(56.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.9f), p.accent2.copy(alpha = 0.75f)))),
+                Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.9f), p.accent2.copy(alpha = 0.75f)))),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, Modifier.size(30.dp), tint = Color.White) }
-            Spacer(Modifier.height(18.dp))
-            DeskText(title, size = 18.sp, weight = FontWeight.SemiBold)
+            ) { Icon(icon, null, Modifier.size(26.dp), tint = Color.White) }
+            Spacer(Modifier.height(14.dp))
+            DeskText(title, size = 17.sp, weight = FontWeight.SemiBold, maxLines = 2)
             Spacer(Modifier.height(6.dp))
-            SubText(body, size = 13.sp, maxLines = 5)
+            SubText(body, size = 13.sp, maxLines = 7)
+        }
+    }
+}
+
+/** A short name for a calendar link: "Google Calendar", "iCloud", or the site's name. */
+private fun linkTitle(url: String): String {
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return "Calendar link"
+    return when {
+        host == "calendar.google.com" -> if (CalendarLinks.isGooglePublic(url)) "Google Calendar (public)" else "Google Calendar"
+        host.endsWith("icloud.com") -> "iCloud"
+        host.contains("outlook") || host.contains("office365") || host.contains("live.com") -> "Outlook"
+        else -> host.removePrefix("www.")
+    }
+}
+
+@Composable
+private fun TipRow(icon: ImageVector, title: String, body: String) {
+    val p = LocalLook.current.palette
+    GlassCard(Modifier.fillMaxWidth(), padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent.copy(alpha = 0.9f), p.accent2.copy(alpha = 0.75f)))),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, Modifier.size(24.dp), tint = Color.White) }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                DeskText(title, size = 16.sp, weight = FontWeight.SemiBold, maxLines = 2)
+                SubText(body, size = 13.sp, maxLines = 4)
+            }
         }
     }
 }

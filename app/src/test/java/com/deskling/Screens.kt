@@ -1,5 +1,11 @@
 package com.deskling
 
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -151,6 +157,30 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             )
         }
         Thread.sleep(300)
+    }
+
+    /** The glance card on the home screen must swipe on its own, without turning the whole panel. */
+    @Test fun glanceCardSwipes() {
+        val app = ApplicationProvider.getApplicationContext<DesklingApp>()
+        val s = Shot("home")
+        seed(app, s)
+        val vm = DeskViewModel(app)
+        val ms = at(s.hour, s.minute).toInstant().toEpochMilli()
+        compose.setContent {
+            CompositionLocalProvider(LocalDeskClock provides DeskClock { ms }, LocalStillFrames provides true) {
+                DeskApp(vm, initialPanel = Panel.HOME, luxOverride = s.lux)
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sticky note", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithTag("glance").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithText("World clocks", ignoreCase = true).assertIsDisplayed()
+        // Still on the home panel.
+        compose.onAllNodesWithText("Monday, 14 December").onFirst().assertIsDisplayed()
+        compose.onNodeWithTag("glance").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Sticky note", ignoreCase = true).assertIsDisplayed()
     }
 
     @Test fun allScreens() {

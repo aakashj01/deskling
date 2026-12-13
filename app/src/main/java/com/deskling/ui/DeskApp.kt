@@ -1,5 +1,14 @@
 package com.deskling.ui
 
+import com.deskling.ui.components.LocalWindowSizePx
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -209,11 +218,13 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
     val shift = if (settings.burnInShift) BurnIn.shift(minuteKey, with(LocalDensity.current) { 6.dp.roundToPx() }) else (0 to 0)
     val controlsVisible = nowMs - lastTouch < 6_000 && !showSettings && !showApps
 
-    CompositionLocalProvider(LocalLook provides look) {
+    var windowPx by remember { mutableStateOf(IntSize.Zero) }
+    CompositionLocalProvider(LocalLook provides look, LocalDensity provides cappedFontScale(LocalDensity.current), LocalWindowSizePx provides windowPx) {
         MaterialTheme(colorScheme = palette.materialScheme(), typography = deskTypography(look)) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .onSizeChanged { windowPx = it }
                     .background(palette.bg1)
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
@@ -227,7 +238,7 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
                 ThemedBackdrop()
                 Box(Modifier.fillMaxSize().offset { IntOffset(shift.first, shift.second) }) {
                     HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { it }) { page ->
-                        Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                        Box(Modifier.fillMaxSize().padding(top = TopStrip)) {
                             when (Panel.entries[page]) {
                                 Panel.HOME -> HomePanel(vm, ambient, nextRingMs, onOpen = { p -> scope.launch { pager.animateScrollToPage(p.ordinal) } }, onSettings = { showSettings = true })
                                 Panel.PET -> PetPanel(vm, ambient)
@@ -239,8 +250,8 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
                         }
                     }
                 }
-                AnimatedVisibility(controlsVisible, Modifier.align(Alignment.TopCenter).fillMaxWidth(), enter = fadeIn(), exit = fadeOut()) {
-                    ControlsBar(pager, onSettings = { showSettings = true }, onApps = { showApps = true }, onPage = { scope.launch { pager.animateScrollToPage(it) } })
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                    ControlsBar(pager, controlsVisible, onSettings = { showSettings = true }, onApps = { showApps = true }, onPage = { scope.launch { pager.animateScrollToPage(it) } })
                 }
                 if (redNight) {
                     NightClock(settings.use24h, nextRingMs, Modifier.fillMaxSize(), shift = IntOffset(shift.first * 2, shift.second * 2)) {
@@ -259,29 +270,48 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
     }
 }
 
+/**
+ * Deskling's text is sized for reading across a desk. A very large system font size would only
+ * push text out of its cards, so the system setting is honoured up to 115%.
+ */
+fun cappedFontScale(d: Density): Density = if (d.fontScale <= 1.15f) d else Density(d.density, 1.15f)
+
+/** Height of the strip at the top that holds the page dots and controls. Panels start below it. */
+val TopStrip = 36.dp
+
 @Composable
-private fun ControlsBar(pager: PagerState, onSettings: () -> Unit, onApps: () -> Unit, onPage: (Int) -> Unit) {
+private fun ControlsBar(pager: PagerState, active: Boolean, onSettings: () -> Unit, onApps: () -> Unit, onPage: (Int) -> Unit) {
     val p = LocalLook.current.palette
+    val controlsAlpha by animateFloatAsState(if (active) 1f else 0f, tween(400), label = "controls")
+    val dotsAlpha by animateFloatAsState(if (active) 1f else 0.45f, tween(400), label = "dots")
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().height(TopStrip).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DeskText(Panel.entries[pager.currentPage].title, Modifier.width(110.dp).padding(start = 8.dp), size = 13.sp, color = p.subtext)
+        Box(Modifier.width(112.dp).padding(start = 8.dp).alpha(controlsAlpha)) {
+            DeskText(Panel.entries[pager.currentPage].title, size = 13.sp, color = p.subtext, maxLines = 1)
+        }
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.alpha(dotsAlpha), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             Panel.entries.forEachIndexed { i, panel ->
                 val selected = i == pager.currentPage
                 Box(
-                    Modifier.size(if (selected) 10.dp else 7.dp).clip(CircleShape)
-                        .background(if (selected) p.accent else p.text.copy(alpha = 0.3f))
-                        .clickable(remember { MutableInteractionSource() }, null) { onPage(i) },
-                )
+                    Modifier.size(28.dp).clip(CircleShape)
+                        .clickable(remember { MutableInteractionSource() }, null) { onPage(i) }
+                        .semantics { contentDescription = panel.title },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(width = if (selected) 18.dp else 6.dp, height = 6.dp).clip(CircleShape)
+                            .background(if (selected) p.accent else p.text.copy(alpha = 0.35f)),
+                    )
+                }
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(Modifier.width(110.dp), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = onApps) { Icon(Icons.Rounded.Apps, "Phone apps", tint = p.subtext) }
-            IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = p.subtext) }
+        Row(Modifier.width(112.dp).alpha(controlsAlpha), horizontalArrangement = Arrangement.End) {
+            IconButton(onClick = onApps, enabled = active, modifier = Modifier.size(TopStrip)) { Icon(Icons.Rounded.Apps, "Phone apps", Modifier.size(20.dp), tint = p.subtext) }
+            IconButton(onClick = onSettings, enabled = active, modifier = Modifier.size(TopStrip)) { Icon(Icons.Rounded.Settings, "Settings", Modifier.size(20.dp), tint = p.subtext) }
         }
     }
 }

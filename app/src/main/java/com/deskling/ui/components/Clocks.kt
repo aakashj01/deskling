@@ -1,5 +1,9 @@
 package com.deskling.ui.components
 
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -74,9 +78,9 @@ fun BigClock(time: LocalTime, size: TextUnit, modifier: Modifier = Modifier, loo
                 Text("> ", color = p.subtext, fontFamily = font, fontSize = ts * 0.45f, modifier = Modifier.padding(bottom = (ts.value * 0.12f).dp))
                 Text(
                     ct.hhmm + (seconds?.let { ":$it" } ?: ""), color = p.text, fontFamily = font, fontWeight = weight, fontSize = ts,
-                    style = TextStyle(shadow = Shadow(p.glow.copy(alpha = 0.7f), Offset.Zero, 24f)),
+                    style = TextStyle(shadow = Shadow(p.glow.copy(alpha = 0.7f), Offset.Zero, 24f)).tight(ts),
                 )
-                Text(if (blink) "_" else " ", color = p.text, fontFamily = font, fontSize = ts)
+                Text(if (blink) "_" else " ", color = p.text, fontFamily = font, fontSize = ts, style = TextStyle().tight(ts))
                 if (ct.suffix.isNotEmpty()) Suffix(ct.suffix, ts, look)
             }
         }
@@ -88,7 +92,7 @@ fun BigClock(time: LocalTime, size: TextUnit, modifier: Modifier = Modifier, loo
             }
             Text(
                 ct.hhmm, fontFamily = font, fontWeight = weight, fontSize = size,
-                style = style.copy(letterSpacing = if (look.theme.clockStyle == ClockStyle.THIN) (-2).sp else 0.sp, lineHeight = size),
+                style = style.copy(letterSpacing = if (look.theme.clockStyle == ClockStyle.THIN) (-2).sp else 0.sp).tight(size),
             )
             if (seconds != null) {
                 Text(
@@ -178,3 +182,38 @@ private fun FlipDigit(char: Char, w: androidx.compose.ui.unit.Dp, h: androidx.co
         Box(Modifier.align(Alignment.Center).size(w, 2.dp).background(Color.Black.copy(alpha = 0.55f)))
     }
 }
+
+/**
+ * The big clock, sized to fill the space it is given (width and height) whatever the
+ * theme's face, font, 12/24 h setting or seconds. Sized from a fixed sample time so it
+ * doesn't change size as the digits change.
+ */
+@Composable
+fun FitClock(time: LocalTime, modifier: Modifier = Modifier, maxSize: TextUnit = 240.sp) {
+    val look = LocalLook.current
+    SubcomposeLayout(modifier) { c ->
+        val ref = 100.sp
+        val probe = subcompose("probe") { BigClock(LocalTime.of(23, 58, 58), ref, look = look) }
+            .map { it.measure(Constraints()) }
+        val w = probe.maxOf { it.width }.coerceAtLeast(1)
+        val h = probe.maxOf { it.height }.coerceAtLeast(1)
+        val byW = if (c.hasBoundedWidth) c.maxWidth.toFloat() / w else Float.MAX_VALUE
+        val byH = if (c.hasBoundedHeight) c.maxHeight.toFloat() / h else Float.MAX_VALUE
+        val size = (ref.value * minOf(byW, byH) * 0.96f).coerceIn(24f, maxSize.value).sp
+        val real = subcompose("real") { BigClock(time, size, look = look) }
+            .map { it.measure(Constraints(maxWidth = c.maxWidth, maxHeight = c.maxHeight)) }
+        val rw = real.maxOf { it.width }
+        val rh = real.maxOf { it.height }
+        val width = if (c.hasBoundedWidth) maxOf(rw, c.minWidth) else rw
+        val height = if (c.hasBoundedHeight) maxOf(rh, c.minHeight) else rh
+        layout(width, height) { real.forEach { it.place(0, (height - it.height) / 2) } }
+    }
+}
+
+/** Line box trimmed to the font size, so a fitted clock isn't held back by empty line padding. */
+private fun TextStyle.tight(size: TextUnit) = copy(
+    fontFeatureSettings = "tnum", // equal-width digits: the clock keeps its size as the time changes
+    lineHeight = size,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
