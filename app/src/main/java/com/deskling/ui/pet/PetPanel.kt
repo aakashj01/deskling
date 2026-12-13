@@ -116,6 +116,13 @@ import com.deskling.pet.drawItemIcon
 import com.deskling.pet.drawRoom
 import com.deskling.pet.drawToy
 import com.deskling.pet.poseFor
+import com.deskling.pet.Walker
+import com.deskling.pet.wandersIn
+import com.deskling.ui.components.LocalStillFrames
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.drawscope.translate
+import kotlin.random.Random
 import com.deskling.pet.roomLayout
 import com.deskling.ui.Ambient
 import com.deskling.ui.components.DeskSheet
@@ -284,28 +291,87 @@ private fun RoomView(
     onTap: () -> Unit,
     onStroke: () -> Unit,
 ) {
-    val backdrop = pet.equipped[Slot.BACKDROP] ?: "cozy_room"
+    val home = pet.equipped[Slot.BACKDROP] ?: "cozy_room"
+    val rooms = remember(pet.owned) { PetEngine.SHOP.filter { it.slot == Slot.BACKDROP && it.id in pet.owned }.map { it.id } }
     val phase by rememberLoop(16_000)
     val density = LocalDensity.current
+    val still = LocalStillFrames.current
+    // The room on show: home, or one of the other rooms you own that the pet has wandered into.
+    var room by remember { mutableStateOf(home) }
+    var leaving by remember { mutableStateOf<String?>(null) }
+    var slideDir by remember { mutableFloatStateOf(1f) }
+    val slide = remember { Animatable(0f) }
+    val walker = remember { Walker(0.5f) }
+    val busy by rememberUpdatedState(action != PetAction.NONE || lookAt != null)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wPx = constraints.maxWidth.toFloat()
         val hPx = constraints.maxHeight.toFloat()
-        val layout = remember(backdrop, wPx, hPx) { roomLayout(backdrop, Rect(0f, 0f, wPx, hPx)) }
+        val layout = remember(room, wPx, hPx) { roomLayout(room, Rect(0f, 0f, wPx, hPx)) }
         val bed = layout.bedArea
+        val pa = layout.petArea
+        // How far the pet's middle may go, as a fraction of the room: the figure is about 0.6 of
+        // its box's height wide. Just past the edges is where it slips out to another room.
+        val half = pa.height * 0.32f / wPx
+        val lo = half + 0.03f
+        val hi = 1f - half - 0.03f
+        val out = pa.width * 0.5f / wPx + 0.02f
+        val speed = pa.height * 0.85f / wPx
+
+        LaunchedEffect(home) { if (room != home) { room = home; leaving = null; slide.snapTo(0f); walker.place(0.5f) } }
+        val canWander = !still && !sleeping && wandersIn(mood) && wPx > 0f
+        LaunchedEffect(canWander, rooms, home, wPx) {
+            // Tidy up anything a cancelled trip left half done.
+            slide.snapTo(0f); leaving = null
+            if (walker.x.value !in lo..hi) walker.place(walker.x.value.coerceIn(lo, hi))
+            if (!canWander) {
+                // Bedtime (or a quiet mood): go home.
+                if (room != home) { room = home; walker.place(0.5f) }
+                return@LaunchedEffect
+            }
+            val rnd = Random(System.nanoTime())
+            while (true) {
+                delay(4_000L + rnd.nextLong(8_000))
+                if (busy) continue
+                val trip = rooms.size > 1 && rnd.nextFloat() < (if (room == home) 0.2f else 0.4f)
+                if (trip) {
+                    val next = if (room != home && rnd.nextFloat() < 0.6f) home else rooms.filter { it != room }.random(rnd)
+                    val dir = if (walker.x.value > 0.5f) 1f else -1f
+                    walker.walkTo(if (dir > 0) 1f + out else -out, speed)
+                    leaving = room; room = next; slideDir = dir
+                    slide.snapTo(1f)
+                    slide.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
+                    leaving = null
+                    walker.place(if (dir > 0) -out else 1f + out)
+                    walker.walkTo(lo + rnd.nextFloat() * (hi - lo) * 0.6f + (if (dir > 0) 0f else (hi - lo) * 0.4f), speed)
+                } else {
+                    // Stroll somewhere new in the room, a decent distance away.
+                    var to = lo + rnd.nextFloat() * (hi - lo)
+                    if (kotlin.math.abs(to - walker.x.value) < (hi - lo) * 0.2f) to = if (walker.x.value > 0.5f) lo + (hi - lo) * 0.2f else hi - (hi - lo) * 0.2f
+                    walker.walkTo(to, speed)
+                }
+            }
+        }
+
+        val cx = walker.x.value * wPx
         val petRect = if (sleeping) {
             // Curled up in the bed.
             val ph = bed.width * 0.62f
             val bottom = bed.top + bed.height * 0.62f
             Rect(bed.center.x - ph * 0.75f, bottom - ph, bed.center.x + ph * 0.75f, bottom)
-        } else layout.petArea
-        val toyTarget = Offset(layout.petArea.left + layout.petArea.width * 0.28f, layout.floorY + hPx * 0.1f)
+        } else Rect(cx - pa.width / 2, pa.top, cx + pa.width / 2, pa.bottom)
+        val toyTarget = Offset(petRect.left + petRect.width * 0.28f, layout.floorY + hPx * 0.1f)
 
         Canvas(Modifier.fillMaxSize()) {
-            drawRoom(backdrop, SkyState(hour, condition, moonPhase), phase)
-            drawBowl(layout.bowlAt, size.height * 0.075f, bowlFull)
-            drawBed(pet.equipped[Slot.BED] ?: "basket", bed)
-            val toyPos = lerp(layout.toyAt, toyTarget, toyFly) - Offset(0f, sin(toyFly * PI).toFloat() * size.height * 0.14f)
-            drawToy(pet.equipped[Slot.TOY] ?: "yarn", toyPos, size.height * 0.055f, phase)
+            // Moving between rooms pans the view: the new room slides in from the side the pet left by.
+            val shift = slide.value * size.width * slideDir
+            leaving?.let { drawRoom(it, SkyState(hour, condition, moonPhase), phase, Rect(Offset(shift - size.width * slideDir, 0f), size)) }
+            drawRoom(room, SkyState(hour, condition, moonPhase), phase, Rect(Offset(shift, 0f), size))
+            translate(left = shift) {
+                drawBowl(layout.bowlAt, size.height * 0.075f, bowlFull)
+                drawBed(pet.equipped[Slot.BED] ?: "basket", bed)
+                val toyPos = lerp(layout.toyAt, toyTarget, toyFly) - Offset(0f, sin(toyFly * PI).toFloat() * size.height * 0.14f)
+                drawToy(pet.equipped[Slot.TOY] ?: "yarn", toyPos, size.height * 0.055f, phase)
+            }
         }
         val currentTap by androidx.compose.runtime.rememberUpdatedState(onTap)
         val currentStroke by androidx.compose.runtime.rememberUpdatedState(onStroke)
@@ -336,7 +402,10 @@ private fun RoomView(
                     }
                 },
         ) {
-            PetFigure(pet, mood, Modifier.fillMaxSize(), action = action, actionKey = actionKey, lookTarget = lookAt, awake = awake)
+            PetFigure(
+                pet, mood, Modifier.fillMaxSize(), action = action, actionKey = actionKey, lookTarget = lookAt, awake = awake,
+                walking = walker.walking, facing = walker.facing,
+            )
         }
         // A gentle hint the first few days.
         if (pet.counters.pets < 3 && !sleeping) {
@@ -486,7 +555,11 @@ private fun ShopSheet(vm: DeskViewModel, pet: PetState, onClose: () -> Unit) {
                     )
                 }
                 SubText(
-                    if (short > 0 && !locked) "Finish a focus session to earn coins." else sel.name,
+                    when {
+                        short > 0 && !locked -> "Finish a focus session to earn coins."
+                        sel.slot == Slot.BACKDROP -> "${sel.name}. ${pet.name} wanders between all the rooms you own."
+                        else -> sel.name
+                    },
                     size = 12.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 2,
                 )
             } else {

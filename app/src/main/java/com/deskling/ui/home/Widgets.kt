@@ -110,6 +110,13 @@ private val LevelColors = listOf(
     Color(0xFF3FB97A), Color(0xFFE2C33F), Color(0xFFF0913A), Color(0xFFE5484D), Color(0xFF9A5BD6), Color(0xFF8E2C48),
 )
 
+/** India's AQI has its own familiar colours: dark green, light green, yellow, orange, red, maroon. */
+private val IndiaColors = listOf(
+    Color(0xFF2E9E5B), Color(0xFF9CCB3B), Color(0xFFE2C33F), Color(0xFFF0913A), Color(0xFFE5484D), Color(0xFF8E2C48),
+)
+
+private fun AqiScale.colors() = if (this == AqiScale.INDIA) IndiaColors else LevelColors
+
 // ----------------------------------------------------------------------------- the grid
 
 /** The home screen's widget area: one large spot, or two spots side by side. */
@@ -416,7 +423,7 @@ private fun AirCard(vm: DeskViewModel, compact: Boolean) {
         val uvBand = uvNow?.let { AirLevels.uv(it) }
         val peakLine = uvPeakLine(air, weather?.daily?.firstOrNull()?.uvMax, now.toEpochSecond(), look.use24h)
         if (compact) {
-            Reading(aqi?.first?.toString() ?: "–", aqi?.second, aqi?.second?.let { shortAqiLabel(it, scale) } ?: "No reading", "AQI", compact = true)
+            Reading(aqi?.first?.toString() ?: "–", aqi?.second, aqi?.second?.short ?: "No reading", "AQI", compact = true, colors = scale.colors())
             Spacer(Modifier.height(6.dp))
             Reading(uvNow?.let { AirLevels.uvText(it) } ?: "–", uvBand, uvBand?.label ?: "No reading", "UV", compact = true)
             Spacer(Modifier.height(6.dp))
@@ -425,7 +432,7 @@ private fun AirCard(vm: DeskViewModel, compact: Boolean) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     SubText(scale.label, size = 12.sp)
-                    Reading(aqi?.first?.toString() ?: "–", aqi?.second, aqi?.second?.label ?: "No reading", null, compact = false)
+                    Reading(aqi?.first?.toString() ?: "–", aqi?.second, aqi?.second?.label ?: "No reading", null, compact = false, colors = scale.colors())
                     air.pm25?.let { SubText("PM2.5 ${it.roundToInt()} µg/m³", size = 11.sp, maxLines = 2) }
                 }
                 Column(Modifier.weight(1f)) {
@@ -442,9 +449,9 @@ private fun AirCard(vm: DeskViewModel, compact: Boolean) {
 
 /** A number with a coloured dot and its band, e.g. "87 ● Moderate". */
 @Composable
-private fun Reading(value: String, band: Band?, label: String, tag: String?, compact: Boolean) {
+private fun Reading(value: String, band: Band?, label: String, tag: String?, compact: Boolean, colors: List<Color> = LevelColors) {
     val p = LocalLook.current.palette
-    val color = band?.let { LevelColors[it.level] } ?: p.subtext
+    val color = band?.let { colors[it.level] } ?: p.subtext
     val dotLabel: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
@@ -467,10 +474,6 @@ private fun Reading(value: String, band: Band?, label: String, tag: String?, com
         dotLabel()
     }
 }
-
-/** The long US label doesn't fit a small widget; everything else does. */
-private fun shortAqiLabel(b: Band, scale: AqiScale) =
-    if (scale == AqiScale.US && b.level == 2) "Unhealthy for some" else b.label
 
 /**
  * What to do about it: both pieces of advice when both matter, or with [single] (small widgets)

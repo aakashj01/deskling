@@ -207,6 +207,27 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         compose.onNodeWithText("Two side by side").assertIsDisplayed()
     }
 
+    /** Left alone on another panel, the app turns all the way back to the clock, never stopping halfway. */
+    @Test fun returnsHomeWhenLeftAlone() {
+        val app = ApplicationProvider.getApplicationContext<DesklingApp>()
+        val s = Shot("idle", panel = Panel.PET)
+        seed(app, s)
+        val vm = DeskViewModel(app)
+        val ms = at(s.hour, s.minute).toInstant().toEpochMilli()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDeskClock provides DeskClock { ms }, LocalStillFrames provides true) {
+                DeskApp(vm, initialPanel = Panel.PET, luxOverride = s.lux)
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Treat").assertIsDisplayed()
+        // The default is three minutes; give the turn a few seconds to finish.
+        repeat(190) { compose.mainClock.advanceTimeBy(1_000) }
+        compose.onAllNodesWithText("Monday, 14 December").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Treat").assertDoesNotExist()
+    }
+
     @Test fun allScreens() {
         val app = ApplicationProvider.getApplicationContext<DesklingApp>()
         val shots = listOf(
@@ -248,6 +269,11 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             Shot("35_widget_editor", tap = "~long0"),
             Shot("36_settings_widgets", settings = true, tap = "Home widgets"),
             Shot("37_settings_weather", settings = true, tap = "Weather"),
+            Shot("38_settings_setup", settings = true, tap = "Desk setup"),
+            Shot("39_home_air_india", aqi = AqiScale.INDIA,
+                air = AirQuality(0, usAqi = 158, europeanAqi = 66, pm25 = 72.0, pm10 = 140.0, uvNow = 3.4, uvPeak = 5.2, indiaAqi = 168)),
+            Shot("40_home_air_india_large", theme = "minimal", aqi = AqiScale.INDIA, widgets = HomeWidgets(layout = WidgetLayout.ONE, single = listOf(HomeWidget.AIR)),
+                air = AirQuality(0, usAqi = 231, europeanAqi = 98, pm25 = 160.0, pm10 = 290.0, uvNow = 2.1, uvPeak = 3.0, indiaAqi = 342)),
         )
         val only = System.getProperty("shots")?.takeIf { it.isNotBlank() }?.split(',')?.toSet()
         var current by mutableStateOf<Shot?>(null)

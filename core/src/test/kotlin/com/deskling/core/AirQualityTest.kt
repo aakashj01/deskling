@@ -76,10 +76,52 @@ class AirQualityTest {
         assertEquals(3, AirLevels.aqi(OpenMeteoAir.parse(sample(10, 30), 1L), AqiScale.EUROPEAN)!!.second.level)
     }
 
+    /** Three days of hourly pollutants (from yesterday's midnight) with constant values. */
+    private fun pollution(firstHour: Int = 0, pm25: Double = 58.4, withGases: Boolean = true): String {
+        val start = at(0, day = 12)
+        val idx = (firstHour until 72)
+        val times = idx.map { start + it * 3600L }
+        fun series(v: Double) = idx.joinToString(",") { v.toString() }
+        val gases = if (withGases) ""","nitrogen_dioxide":[${series(20.0)}],"ozone":[${series(40.0)}],"carbon_monoxide":[${series(500.0)}]""" else ""
+        return """{"utc_offset_seconds":$offset,"current":{"time":${at(10, 30)},"us_aqi":150},
+            "hourly":{"time":[${times.joinToString(",")}],"pm2_5":[${series(pm25)}],"pm10":[${series(91.0)}]$gases}}"""
+    }
+
+    @Test fun indiaAqiTakesTheWorstPollutant() {
+        // PM2.5 58.4 is 97 on its scale, PM10 91 is 91, NO2 20 is 25, ozone 40 is 40, CO 0.5 mg is 25.
+        val a = OpenMeteoAir.parse(pollution(), 1L)
+        assertEquals(97, a.indiaAqi)
+        assertEquals("Satisfactory", AirLevels.aqi(a, AqiScale.INDIA)!!.second.label)
+        assertEquals(308, OpenMeteoAir.parse(pollution(pm25 = 130.0), 1L).indiaAqi)
+    }
+
+    @Test fun indiaAqiNeedsEnoughDataAndPollutants() {
+        // Only particles: two pollutants are not enough for an index.
+        assertNull(OpenMeteoAir.parse(pollution(withGases = false), 1L).indiaAqi)
+        // Only the last 10 hours of particle data: too short for a 24-hour average.
+        assertNull(OpenMeteoAir.parse(pollution(firstHour = 24 + 1), 1L).indiaAqi)
+        assertNull(OpenMeteoAir.parse("""{"utc_offset_seconds":0,"current":{"time":0}}""", 1L).indiaAqi)
+    }
+
+    @Test fun indiaSubIndexFollowsCpcbBreakpoints() {
+        val pm25 = doubleArrayOf(30.0, 60.0, 90.0, 120.0, 250.0, 380.0)
+        assertEquals(0, IndiaAqi.subIndex(0.0, pm25))
+        assertEquals(50, IndiaAqi.subIndex(30.0, pm25))
+        assertEquals(100, IndiaAqi.subIndex(60.0, pm25))
+        assertEquals(200, IndiaAqi.subIndex(90.0, pm25))
+        assertEquals(400, IndiaAqi.subIndex(250.0, pm25))
+        assertEquals(500, IndiaAqi.subIndex(900.0, pm25))
+        assertEquals("Moderate", AirLevels.india(101).label)
+        assertEquals("Severe", AirLevels.india(401).label)
+        assertEquals("Very poor", AirLevels.india(400).label)
+    }
+
     @Test fun urlAsksForTheRightFields() {
         val u = OpenMeteoAir.url(28.3667, 75.6)
         assertEquals(true, u.startsWith("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=28.3667&longitude=75.6000"))
         assertEquals(true, u.contains("current=us_aqi,european_aqi,pm2_5,pm10,uv_index"))
         assertEquals(true, u.contains("timeformat=unixtime"))
+        assertEquals(true, u.contains("pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide"))
+        assertEquals(true, u.contains("past_days=1"))
     }
 }

@@ -424,8 +424,8 @@ private fun WeatherSection(vm: DeskViewModel, s: Settings, update: ((Settings) -
     Group("Air quality") {
         ChoiceRow("Scale", AqiScale.entries, s.aqiScale, { it.label }) { v -> update { it.copy(aqiScale = v) } }
         SubText(
-            "US AQI goes up to 500 and is the scale most weather apps use. European AQI tops out above 100 and is stricter about fine dust. Show it with the Air & UV widget in Home widgets.",
-            size = 12.sp, maxLines = 4,
+            "US AQI is the scale most weather apps use. India AQI follows CPCB's national index (Good, Satisfactory, Moderate, Poor, Very poor, Severe). European AQI is stricter about fine dust. Show it with the Air & UV widget in Home widgets.",
+            size = 12.sp, maxLines = 5,
         )
     }
 }
@@ -563,13 +563,14 @@ private fun PetSection(vm: DeskViewModel, onChangePet: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SetupSection(ambient: Ambient, onApps: () -> Unit) {
     val context = LocalContext.current
     fun open(intent: Intent) { runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     Group("Always on show") {
         SubText("Make Deskling the phone's home screen so it comes back on its own after a restart or a tap on Home. Your other apps stay one tap away.", size = 13.sp, maxLines = 3)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { open(Intent(AndroidSettings.ACTION_HOME_SETTINGS)) }, colors = ButtonDefaults.buttonColors(containerColor = LocalLook.current.palette.accent)) { Text("Choose home screen") }
             OutlinedButton(onClick = onApps) { Text("All apps", color = LocalLook.current.palette.text) }
             OutlinedButton(onClick = { open(Intent(AndroidSettings.ACTION_SETTINGS)) }) { Text("Phone settings", color = LocalLook.current.palette.text) }

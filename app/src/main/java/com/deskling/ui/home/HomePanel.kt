@@ -2,6 +2,19 @@
 
 package com.deskling.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import com.deskling.core.Mood
+import com.deskling.pet.Walker
+import com.deskling.pet.wandersIn
+import kotlin.random.Random
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -118,6 +131,10 @@ fun HomePanel(vm: DeskViewModel, ambient: Ambient, nextRingMs: Long?, onOpen: (P
     var editNote by remember { mutableStateOf(false) }
     var editCountdowns by remember { mutableStateOf(false) }
     var editWidgets by remember { mutableStateOf(false) }
+    // The pet's spot beside its speech bubble (in this page's coordinates) and whether it's off exploring.
+    var petSpotRoot by remember { mutableStateOf<Rect?>(null) }
+    var pageOrigin by remember { mutableStateOf(Offset.Zero) }
+    var petAway by remember { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 20.dp)) {
         val portrait = maxHeight > maxWidth
@@ -167,7 +184,7 @@ fun HomePanel(vm: DeskViewModel, ambient: Ambient, nextRingMs: Long?, onOpen: (P
             )
         }
         val peek: @Composable (Modifier) -> Unit = { mod ->
-            PetPeek(vm, ambient, status, weather, nextRingMs, mod) { onOpen(Panel.PET) }
+            PetPeek(vm, ambient, status, weather, nextRingMs, mod, away = petAway, onSpot = { petSpotRoot = it }) { onOpen(Panel.PET) }
         }
         if (portrait) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             left(Modifier.fillMaxWidth().weight(1.3f))
@@ -178,6 +195,12 @@ fun HomePanel(vm: DeskViewModel, ambient: Ambient, nextRingMs: Long?, onOpen: (P
             Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 glance(Modifier.weight(1.25f).fillMaxWidth())
                 peek(Modifier.weight(0.75f).fillMaxWidth())
+            }
+        }
+        // The pet itself lives on top of the whole page so it can wander off along the bottom.
+        Box(Modifier.matchParentSize().onGloballyPositioned { pageOrigin = it.positionInRoot() }) {
+            petSpotRoot?.let { spot ->
+                RoamingPet(vm, ambient, weather, spot.translate(-pageOrigin), onAway = { petAway = it }) { onOpen(Panel.PET) }
             }
         }
     }
@@ -298,24 +321,39 @@ fun NoteDrawing(note: StickyNote, modifier: Modifier) {
 
 // ----------------------------------------------------------------------------- pet peek
 
+/** The pet's mood on the home page, from the same things its own panel looks at. */
 @Composable
-private fun PetPeek(vm: DeskViewModel, ambient: Ambient, status: Agenda.Status, weather: WeatherSnapshot?, nextRingMs: Long?, modifier: Modifier, onOpen: () -> Unit) {
+private fun homeMood(vm: DeskViewModel, ambient: Ambient, weather: WeatherSnapshot?): Mood {
     val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
     val focus by vm.stores.focusTimer.flow.collectAsStateWithLifecycle()
+    val now = rememberNow(1000)
+    return PetEngine.mood(pet, MoodContext(now.toInstant(), now.zone, ambient.mode, weather?.condition, weather?.current?.isDay ?: (now.hour in 7..18),
+        focus.running && focus.phase == FocusPhase.FOCUS, false))
+}
+
+/**
+ * The speech bubble and the empty spot where the pet sits; the pet is drawn by [RoamingPet] so it
+ * can leave the spot. The bubble fades while the pet is away.
+ */
+@Composable
+private fun PetPeek(
+    vm: DeskViewModel, ambient: Ambient, status: Agenda.Status, weather: WeatherSnapshot?, nextRingMs: Long?, modifier: Modifier,
+    away: Boolean, onSpot: (Rect?) -> Unit, onOpen: () -> Unit,
+) {
+    val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
     val focusLog by vm.stores.focusLog.flow.collectAsStateWithLifecycle()
     val now = rememberNow(1000)
-    val look = LocalLook.current
     if (!pet.adopted) {
+        LaunchedEffect(Unit) { onSpot(null) }
         GlassCard(modifier, onClick = onOpen) {
             Column(Modifier.align(Alignment.CenterStart)) {
                 DeskText("Adopt a desk pet", size = 18.sp, weight = FontWeight.SemiBold)
-                SubText("A cat, fox or red panda that grows with your good habits.", size = 13.sp, maxLines = 2)
+                SubText("A cat, fox, shiba or bunny that grows with your good habits.", size = 13.sp, maxLines = 2)
             }
         }
         return
     }
-    val mood = PetEngine.mood(pet, MoodContext(now.toInstant(), now.zone, ambient.mode, weather?.condition, weather?.current?.isDay ?: (now.hour in 7..18),
-        focus.running && focus.phase == FocusPhase.FOCUS, false))
+    val mood = homeMood(vm, ambient, weather)
     val minuteSeed = now.toEpochSecond() / 45
     val line = remember(minuteSeed, mood, status.current, status.next) {
         PetChatter.line(
@@ -329,11 +367,61 @@ private fun PetPeek(vm: DeskViewModel, ambient: Ambient, status: Agenda.Status, 
             minuteSeed,
         )
     }
-    Row(modifier.clickable(onClick = onOpen), verticalAlignment = Alignment.Bottom) {
-        SpeechBubble(line, Modifier.weight(1f).padding(bottom = 30.dp))
-        Box(Modifier.fillMaxHeight().width(130.dp)) {
-            PetFigure(pet, mood, Modifier.fillMaxSize())
+    val bubbleAlpha by animateFloatAsState(if (away) 0f else 1f, tween(400), label = "bubble")
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        SpeechBubble(
+            line,
+            Modifier.weight(1f).padding(bottom = 30.dp).graphicsLayer { alpha = bubbleAlpha }
+                .clickable(enabled = !away, interactionSource = null, indication = null, onClick = onOpen),
+        )
+        Box(Modifier.fillMaxHeight().width(130.dp).onGloballyPositioned { onSpot(it.boundsInRoot()) })
+    }
+}
+
+/**
+ * The home page's pet. Every so often, when it's in the mood, it trots off along the bottom of the
+ * page, sits a while somewhere new, then wanders back to its spot. Tap it to visit its room.
+ */
+@Composable
+private fun RoamingPet(vm: DeskViewModel, ambient: Ambient, weather: WeatherSnapshot?, spot: Rect, onAway: (Boolean) -> Unit, onOpen: () -> Unit) {
+    val pet by vm.stores.pet.flow.collectAsStateWithLifecycle()
+    if (!pet.adopted) return
+    val mood = homeMood(vm, ambient, weather)
+    val density = LocalDensity.current
+    val still = LocalStillFrames.current
+    val walker = remember { Walker(0f) }
+    // Pixels it may go left of its spot: right to the page edge, less the empty margin of its box.
+    val farthest = -(spot.left - spot.width * 0.2f).coerceAtLeast(0f)
+    val dp = density.density
+    val speed = 85f * dp
+    val canRoam = !still && wandersIn(mood) && farthest < -60f * dp
+    LaunchedEffect(canRoam, farthest) {
+        if (!canRoam) { walker.walkTo(0f, speed * 1.5f); return@LaunchedEffect }
+        if (walker.x.value < farthest) walker.place(farthest)
+        val rnd = Random(System.nanoTime())
+        while (true) {
+            delay(18_000L + rnd.nextLong(30_000))
+            val r = rnd.nextFloat()
+            val to = when {
+                r < 0.55f -> farthest * (0.45f + 0.55f * rnd.nextFloat())            // a proper stroll across the page
+                r < 0.85f -> -(50f + 70f * rnd.nextFloat()) * dp                       // a few steps to stretch its legs
+                else -> continue
+            }.coerceAtLeast(farthest)
+            walker.walkTo(to, speed)
+            // Out over the clock's side it only pauses for a look around, so nothing stays covered for long.
+            delay(if (r < 0.55f) 2_500L + rnd.nextLong(2_500) else 6_000L + rnd.nextLong(8_000))
+            walker.walkTo(0f, speed)
         }
+    }
+    val away = walker.x.value < -24f * dp
+    LaunchedEffect(away) { onAway(away) }
+    Box(
+        Modifier
+            .offset { IntOffset((spot.left + walker.x.value).roundToInt(), spot.top.roundToInt()) }
+            .size(with(density) { spot.width.toDp() }, with(density) { spot.height.toDp() })
+            .clickable(interactionSource = null, indication = null, onClick = onOpen),
+    ) {
+        PetFigure(pet, mood, Modifier.fillMaxSize(), walking = walker.walking, facing = walker.facing)
     }
 }
 

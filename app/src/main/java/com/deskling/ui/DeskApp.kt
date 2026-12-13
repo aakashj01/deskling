@@ -221,12 +221,23 @@ fun DeskApp(vm: DeskViewModel, initialPanel: Panel = Panel.HOME, luxOverride: Fl
     }
 
     // Wander back to the home panel when left alone (not from photos or a running focus timer).
-    LaunchedEffect(lastTouch, pager.currentPage, focus.running, settings.returnHomeMinutes) {
-        val page = panels.getOrNull(pager.currentPage) ?: return@LaunchedEffect
+    // Keyed on the settled page, and the scroll runs in its own scope: keyed on the current page,
+    // the effect restarted halfway through the turn and cancelled its own scroll, leaving the
+    // screen stuck between two panels.
+    LaunchedEffect(lastTouch, pager.settledPage, focus.running, settings.returnHomeMinutes) {
+        val page = panels.getOrNull(pager.settledPage) ?: return@LaunchedEffect
         if (page == Panel.HOME || page == Panel.PHOTOS || settings.returnHomeMinutes <= 0) return@LaunchedEffect
         if (page == Panel.FOCUS && focus.running) return@LaunchedEffect
         delay(settings.returnHomeMinutes * 60_000L)
-        if (!showSettings) pager.animateScrollToPage(0)
+        if (!showSettings) scope.launch { pager.animateScrollToPage(0) }
+    }
+    // Safety net: whatever interrupts a turn, never leave the screen resting between two panels.
+    LaunchedEffect(pager.isScrollInProgress) {
+        if (pager.isScrollInProgress) return@LaunchedEffect
+        delay(400)
+        if (!pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) > 0.001f) {
+            scope.launch { pager.animateScrollToPage(pager.currentPage) }
+        }
     }
 
     val shift = if (settings.burnInShift) BurnIn.shift(minuteKey, with(LocalDensity.current) { 6.dp.roundToPx() }) else (0 to 0)
