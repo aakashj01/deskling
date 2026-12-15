@@ -7,6 +7,12 @@ import android.os.Build
 import android.os.PowerManager
 import com.deskling.core.CloseReasons
 import com.deskling.core.CloseRecord
+import com.deskling.core.MemorySample
+import com.deskling.core.Tombstone
+import android.os.Debug
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,7 +52,7 @@ object CloseLog {
         }.sortedByDescending { it.first }
 
     /** Recent closes, newest first. */
-    suspend fun records(context: Context, max: Int = 6): List<CloseRecord> = withContext(Dispatchers.IO) {
+    suspend fun records(context: Context, max: Int = 10): List<CloseRecord> = withContext(Dispatchers.IO) {
         val notes = crashes(context)
         if (Build.VERSION.SDK_INT < 30) {
             return@withContext notes.take(max).map { (t, text) -> CloseRecord(t, CloseReasons.CRASH, stack = text) }
@@ -58,7 +64,11 @@ object CloseLog {
                 atMs = i.timestamp, reason = i.reason, status = i.status, description = i.description,
                 importance = i.importance, pssKb = i.pss, rssKb = i.rss,
                 stack = if (i.reason == CloseReasons.CRASH) CloseReasons.matchCrash(i.timestamp, notes) else null,
-                trace = if (i.reason == CloseReasons.ANR) readTrace(i) else null,
+                trace = when (i.reason) {
+                    CloseReasons.ANR -> readTrace(i) { text -> CloseReasons.mainThread(text) ?: text.take(4_000) }
+                    CloseReasons.CRASH_NATIVE -> readTrace(i, binary = true)
+                    else -> null
+                },
             )
         }
         // A crash note Android didn't list (rare) still counts.
@@ -68,13 +78,66 @@ object CloseLog {
             .sortedByDescending { it.atMs }.take(max)
     }
 
-    private fun readTrace(info: android.app.ApplicationExitInfo): String? = runCatching {
+    /**
+     * Android's own record for a freeze (text) or a native crash (a tombstone, Android 12+).
+     * Read with a cap: a tombstone carries memory dumps and can run to a few megabytes.
+     */
+    private fun readTrace(info: android.app.ApplicationExitInfo, binary: Boolean = false, text: (String) -> String = { it }): String? = runCatching {
         if (Build.VERSION.SDK_INT < 30) return null
         info.traceInputStream?.use { s ->
-            val text = s.bufferedReader().readText().take(2_000_000)
-            CloseReasons.mainThread(text) ?: text.take(4_000)
+            val bytes = s.readNBytesCompat(8 shl 20)
+            if (binary) Tombstone.summary(bytes) ?: Tombstone.strings(bytes).ifBlank { null }
+            else text(bytes.toString(Charsets.UTF_8))
         }
     }.getOrNull()
+
+    private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (out.size() < max) {
+            val n = read(buf, 0, minOf(buf.size, max - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    // ---- memory over time
+
+    private const val MEMORY_FILE = "health/memory.csv"
+    private const val MEMORY_KEEP = 96 // two days at one sample every half hour
+
+    /** Samples Deskling's memory a minute after start, then every half hour, for the report. */
+    fun startMemorySampling(app: Application, scope: CoroutineScope) {
+        scope.launch {
+            delay(60_000)
+            while (true) {
+                runCatching { recordMemory(app) }
+                delay(30 * 60_000L)
+            }
+        }
+    }
+
+    private fun sampleNow(): MemorySample {
+        val mi = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+        fun stat(k: String) = mi.getMemoryStat(k)?.toLongOrNull() ?: 0L
+        return MemorySample(System.currentTimeMillis(), stat("summary.total-pss").takeIf { it > 0 } ?: mi.totalPss.toLong(),
+            stat("summary.java-heap"), stat("summary.native-heap"), stat("summary.graphics"))
+    }
+
+    @Synchronized
+    private fun recordMemory(context: Context) {
+        val f = File(context.filesDir, MEMORY_FILE).apply { parentFile?.mkdirs() }
+        val lines = (if (f.exists()) f.readLines() else emptyList()) + sampleNow().csv()
+        f.writeText(lines.takeLast(MEMORY_KEEP).joinToString("\n", postfix = "\n"))
+    }
+
+    /** The samples so far, plus one taken now, oldest first. */
+    suspend fun memory(context: Context): List<MemorySample> = withContext(Dispatchers.IO) {
+        val f = File(context.filesDir, MEMORY_FILE)
+        val saved = if (f.exists()) f.readLines().mapNotNull(MemorySample::parse) else emptyList()
+        saved + runCatching { sampleNow() }.getOrNull().let { listOfNotNull(it) }
+    }
 
     /** Lines that describe this phone and setup, for the top of the report. Nothing personal. */
     fun header(context: Context): List<String> {

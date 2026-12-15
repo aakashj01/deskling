@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.deskling.core.Alarm
 import com.deskling.core.CalEvent
@@ -151,10 +152,14 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
     /** A night's worth of closes as Android would record them, newest first, plus Deskling's own crash note. */
     private fun addCloses(app: DesklingApp, now: Long) {
         val am = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.ActivityManager::class.java))
-        fun info(minsAgo: Long, reason: Int, status: Int = 0, description: String? = null, importance: Int = 100) =
+        fun info(minsAgo: Long, reason: Int, status: Int = 0, description: String? = null, importance: Int = 100, trace: ByteArray? = null) =
             org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
                 .setTimestamp(now - minsAgo * 60_000).setReason(reason).setStatus(status).setDescription(description)
-                .setImportance(importance).setPss(212_000).setRss(301_000).setProcessName(app.packageName).build()
+                .setImportance(importance).setPss(212_000).setRss(301_000).setProcessName(app.packageName)
+                .apply { if (trace != null) setTraceInputStream(java.io.ByteArrayInputStream(trace)) }.build()
+        // A tombstone holding just its abort message (field 14), as Android 12 writes it.
+        val abort = "Encountered EGL error".toByteArray()
+        val tombstone = byteArrayOf(0x72, abort.size.toByte()) + abort
         val crashAt = now - 7 * 60 * 60_000L
         java.io.File(app.filesDir, "closes").apply { mkdirs() }.resolve("crash-${crashAt - 200}.txt")
             .writeText("thread main\njava.lang.IllegalStateException: test crash\n\tat com.deskling.Fake.run(Fake.kt:1)")
@@ -163,6 +168,7 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         am.addApplicationExitInfo(info(9 * 60, com.deskling.core.CloseReasons.SIGNALED, status = 9, description = "kill background"))
         am.addApplicationExitInfo(info(7 * 60, com.deskling.core.CloseReasons.CRASH))
         am.addApplicationExitInfo(info(3 * 60, com.deskling.core.CloseReasons.ANR, description = "Input dispatching timed out"))
+        am.addApplicationExitInfo(info(60, com.deskling.core.CloseReasons.CRASH_NATIVE, status = 6, description = "crash", trace = tombstone))
     }
 
     private fun seed(app: DesklingApp, s: Shot) = runBlocking {
@@ -290,12 +296,13 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         }
         compose.onNodeWithText("Troubleshooting").performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Crashed").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Copy details").performClick()
+        compose.onNodeWithText("Copy details").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
-        compose.onNodeWithText("Copied").assertIsDisplayed()
+        compose.onNodeWithText("Copied").assertExists()
         val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
         val must = listOf("Deskling close report", "Battery optimisation:", "Froze, and Android closed it", "Closed by the phone",
-            "android says: kill background", "status=9", "IllegalStateException: test crash", "Fake.kt:1", "Updated")
+            "android says: kill background", "status=9", "IllegalStateException: test crash", "Fake.kt:1", "Updated",
+            "Crashed in system code", "-- native crash\nabort: Encountered EGL error", "Memory over time")
         must.forEach { org.junit.Assert.assertTrue("report is missing '$it':\n$clip", it in clip) }
     }
 

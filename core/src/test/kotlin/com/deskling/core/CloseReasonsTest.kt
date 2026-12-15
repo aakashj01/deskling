@@ -74,4 +74,21 @@ class CloseReasonsTest {
         assertTrue("android says: excessive cpu" in text && "status=9" in text && "background (400)" in text)
         assertTrue("No closes" in CloseReasons.report(emptyList(), emptyList(), ZoneId.of("UTC")))
     }
+
+    @Test fun nativeCrashAndMemoryTrendShowInTheReport() {
+        val text = CloseReasons.report(
+            listOf(CloseRecord(1_765_768_320_000, CloseReasons.CRASH_NATIVE, status = 6, trace = "abort: EGL_BAD_ALLOC")),
+            emptyList(), ZoneId.of("UTC"),
+            memory = listOf(MemorySample(1_765_760_000_000, 150 * 1024, 20 * 1024, 60 * 1024, 40 * 1024), MemorySample(1_765_761_800_000, 300 * 1024, 21 * 1024, 61 * 1024, 190 * 1024)),
+        )
+        assertTrue(text, "-- native crash\nabort: EGL_BAD_ALLOC" in text)
+        assertTrue(text, "Memory over time" in text && "150 / 20 / 60 / 40" in text && "300 / 21 / 61 / 190" in text)
+    }
+
+    @Test fun memorySamplesRoundTrip() {
+        val m = MemorySample(1, 2, 3, 4, 5)
+        assertEquals(m, MemorySample.parse(m.csv()))
+        assertNull(MemorySample.parse("1,2,x,4,5"))
+        assertNull(MemorySample.parse("1,2,3"))
+    }
 }

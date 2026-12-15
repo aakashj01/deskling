@@ -617,7 +617,8 @@ private fun TroubleshootingSection(use24h: Boolean) {
     val records by produceState<List<CloseRecord>?>(null) { value = CloseLog.records(context) }
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(2_500); copied = false } }
-    fun report() = CloseReasons.report(records.orEmpty(), CloseLog.header(context), zone)
+    val memory by produceState(emptyList<com.deskling.core.MemorySample>()) { value = CloseLog.memory(context) }
+    fun report() = CloseReasons.report(records.orEmpty(), CloseLog.header(context), zone, memory)
     Group("When Deskling closed") {
         val list = records
         when {

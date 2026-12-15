@@ -26,6 +26,7 @@ class DesklingApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CloseLog.install(this)
+        CloseLog.startMemorySampling(this, scope)
     }
 
     private val _petResults = MutableSharedFlow<PetResult>(extraBufferCapacity = 16)

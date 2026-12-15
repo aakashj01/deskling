@@ -23,9 +23,21 @@ data class CloseRecord(
     val rssKb: Long = 0,
     /** Java/Kotlin crash: the thread and stack trace Deskling wrote as it went down. */
     val stack: String? = null,
-    /** Freeze: what the main thread was doing, from Android's trace. */
+    /** Freeze: what the main thread was doing. Native crash: the abort message, backtrace and last log lines. */
     val trace: String? = null,
 )
+
+/** Deskling's own memory use at one moment, in KB, from Debug.MemoryInfo's summary. */
+data class MemorySample(val atMs: Long, val totalKb: Long, val javaKb: Long, val nativeKb: Long, val graphicsKb: Long) {
+    fun csv() = "$atMs,$totalKb,$javaKb,$nativeKb,$graphicsKb"
+
+    companion object {
+        fun parse(line: String): MemorySample? {
+            val v = line.trim().split(',').map { it.toLongOrNull() ?: return null }
+            return if (v.size == 5) MemorySample(v[0], v[1], v[2], v[3], v[4]) else null
+        }
+    }
+}
 
 /** Plain-words reading of why Deskling closed. */
 object CloseReasons {
@@ -109,7 +121,7 @@ object CloseReasons {
     }
 
     /** The text that Copy and Share hand over: plain, complete, nothing personal. */
-    fun report(records: List<CloseRecord>, header: List<String>, zone: ZoneId): String {
+    fun report(records: List<CloseRecord>, header: List<String>, zone: ZoneId, memory: List<MemorySample> = emptyList()): String {
         val fmt = DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm:ss", Locale.UK).withZone(zone)
         return buildString {
             appendLine("Deskling close report")
@@ -123,7 +135,15 @@ object CloseReasons {
                     (if (r.pssKb > 0 || r.rssKb > 0) " pss=${r.pssKb / 1024}MB rss=${r.rssKb / 1024}MB" else ""))
                 r.description?.takeIf { it.isNotBlank() }?.let { appendLine("android says: $it") }
                 r.stack?.let { appendLine("-- crash"); appendLine(it.trimEnd()) }
-                r.trace?.let { appendLine("-- main thread"); appendLine(it.trimEnd()) }
+                r.trace?.let { appendLine(if (r.reason == ANR) "-- main thread" else "-- native crash"); appendLine(it.trimEnd()) }
+            }
+            if (memory.isNotEmpty()) {
+                val short = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.UK).withZone(zone)
+                appendLine()
+                appendLine("== Memory over time (MB): total / java / native / graphics")
+                for (m in memory) {
+                    appendLine("${short.format(Instant.ofEpochMilli(m.atMs))}  ${m.totalKb / 1024} / ${m.javaKb / 1024} / ${m.nativeKb / 1024} / ${m.graphicsKb / 1024}")
+                }
             }
         }
     }
