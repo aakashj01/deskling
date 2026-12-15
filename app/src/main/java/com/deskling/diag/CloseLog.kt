@@ -110,10 +110,12 @@ object CloseLog {
     /** Samples Deskling's memory a minute after start, then every half hour, for the report. */
     fun startMemorySampling(app: Application, scope: CoroutineScope) {
         scope.launch {
+            // Every 5 minutes for the first 2 hours, so a leak shows quickly, then every 30.
             delay(60_000)
+            var n = 0
             while (true) {
                 runCatching { recordMemory(app) }
-                delay(30 * 60_000L)
+                delay(if (n++ < 24) 5 * 60_000L else 30 * 60_000L)
             }
         }
     }

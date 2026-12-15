@@ -170,6 +170,7 @@ fun PetFigure(
         lookTarget?.let { t -> anchorsState.value?.let { a -> ((t.y - a.head.y) / (a.headRadius * 4)).coerceIn(-1f, 1f) } } ?: glanceY.value, tween(120), label = "fy",
     )
 
+    val raster = remember { PetRaster() }
     Canvas(modifier.fillMaxSize()) {
         val frame = PetFrame(
             species = pet.species, stage = stage, pose = pose, equipped = pet.equipped,
@@ -184,7 +185,7 @@ fun PetFigure(
             facing = if (walking) facing else 0f,
             gait = gait,
         )
-        val anchors = drawPet(frame, Rect(Offset.Zero, size))
+        val anchors = raster.paint(this) { drawPet(frame, Rect(Offset.Zero, size)) } ?: return@Canvas
         val prev = anchorsState.value
         if (prev == null || (prev.head - anchors.head).getDistance() > 6f || kotlin.math.abs(prev.headRadius - anchors.headRadius) > 2f) {
             anchorsState.value = anchors; onAnchors?.invoke(anchors)
