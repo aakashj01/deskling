@@ -68,13 +68,14 @@ It does not ask for the camera, microphone, location, contacts or storage. You c
 - If your phone has a charge limit setting ("Protect battery", "Adaptive charging", "Charge to 80%"), turn it on. **Settings → Desk setup → Battery guard** shows the current charge and links to the phone's battery page.
 - Turn off the phone's own screen timeout for while it's charging (Developer options → Stay awake), or simply leave it as the home screen. Deskling keeps the screen on while it's in front.
 - A phone stand that holds it in landscape works best. Portrait works too.
+- If Deskling ever closes on its own, open **Settings → Troubleshooting** the next time it starts. It lists when and why it closed (a crash, a freeze, or the phone closing it, for example to save battery), and **Copy details** or **Share** hands over the full report. Phones that close apps to save battery are the usual cause: set Deskling's battery optimisation to "Don't optimise". The record stays on the phone unless you share it.
 
 ## Building from source
 
 Requires JDK 17 and the Android SDK (compile SDK 36).
 
 ```
-./gradlew :core:test                 # logic tests (66)
+./gradlew :core:test                 # logic tests (73)
 ./gradlew :app:assembleRelease       # app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:recordRoborazziDebug  # renders the screenshots in app/screenshots/
 ```

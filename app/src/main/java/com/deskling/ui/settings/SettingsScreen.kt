@@ -52,6 +52,15 @@ import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.BugReport
+import android.content.ClipData
+import android.content.ClipboardManager
+import com.deskling.core.CloseReasons
+import com.deskling.core.CloseRecord
+import com.deskling.diag.CloseLog
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
@@ -110,6 +119,7 @@ import com.deskling.desk
 import com.deskling.ui.Ambient
 import com.deskling.ui.alarms.Choice
 import com.deskling.ui.components.DeskSheet
+import com.deskling.ui.components.LocalDeskClock
 import com.deskling.ui.components.DeskText
 import com.deskling.ui.components.GlassCard
 import com.deskling.ui.components.SectionLabel
@@ -136,6 +146,7 @@ private enum class Section(val title: String, val icon: ImageVector) {
     CLOCKS("Clocks & countdowns", Icons.Rounded.Public),
     PET("Desk pet", Icons.Rounded.Pets),
     SETUP("Desk setup", Icons.Rounded.Home),
+    TROUBLE("Troubleshooting", Icons.Rounded.BugReport),
     ABOUT("About", Icons.Rounded.Info),
 }
 
@@ -161,6 +172,7 @@ fun SettingsScreen(vm: DeskViewModel, ambient: Ambient, onClose: () -> Unit, onA
                 Section.CLOCKS -> ClocksSection(settings, update) { countdowns = true }
                 Section.PET -> PetSection(vm) { changePet = true }
                 Section.SETUP -> SetupSection(ambient, onApps)
+                Section.TROUBLE -> TroubleshootingSection(settings.use24h)
                 Section.ABOUT -> AboutSection()
             }
             Spacer(Modifier.height(24.dp))
@@ -593,6 +605,74 @@ private fun SetupSection(ambient: Ambient, onApps: () -> Unit) {
         )
         SubText("A phone that is always plugged in lasts much longer with a charge limit. Look for \"Protect battery\", \"Adaptive charging\" or an 80% limit in the phone's battery settings.", size = 12.sp, maxLines = 3)
         OutlinedButton(onClick = { open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) { Text("Open battery settings", color = LocalLook.current.palette.text) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TroubleshootingSection(use24h: Boolean) {
+    val context = LocalContext.current
+    val p = LocalLook.current.palette
+    val zone = ZoneId.systemDefault()
+    val records by produceState<List<CloseRecord>?>(null) { value = CloseLog.records(context) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(2_500); copied = false } }
+    fun report() = CloseReasons.report(records.orEmpty(), CloseLog.header(context), zone)
+    Group("When Deskling closed") {
+        val list = records
+        when {
+            list == null -> SubText("Checking…", size = 13.sp)
+            list.isEmpty() -> SubText("Nothing recorded yet. If Deskling closes, the reason shows here the next time it opens.", size = 13.sp, maxLines = 3)
+            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { for (r in list) CloseRow(r, zone, use24h) }
+        }
+        if (!CloseLog.fullHistory) {
+            SubText("This phone's Android version only lets Deskling record its own crashes, not closes by the phone itself.", size = 12.sp, maxLines = 3)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Deskling close report", report()))
+                    copied = true
+                },
+                enabled = records != null,
+                colors = ButtonDefaults.buttonColors(containerColor = p.accent),
+            ) { Text(if (copied) "Copied" else "Copy details") }
+            OutlinedButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report())
+                runCatching { context.startActivity(Intent.createChooser(send, "Share close report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }, enabled = records != null) { Text("Share", color = if (records != null) p.text else p.subtext.copy(alpha = 0.5f)) }
+        }
+        SubText("Kept on this phone. Nothing is sent unless you copy or share it.", size = 12.sp, maxLines = 2)
+    }
+}
+
+@Composable
+private fun CloseRow(r: CloseRecord, zone: ZoneId, use24h: Boolean) {
+    val p = LocalLook.current.palette
+    val reading = CloseReasons.read(r)
+    val dot = when (reading.kind) {
+        CloseReasons.Kind.PROBLEM -> Color(0xFFE5484D)
+        CloseReasons.Kind.SYSTEM -> Color(0xFFF5A524)
+        CloseReasons.Kind.EXPECTED -> p.subtext.copy(alpha = 0.5f)
+    }
+    val at = Instant.ofEpochMilli(r.atMs).atZone(zone)
+    val today = Instant.ofEpochMilli(LocalDeskClock.current.nowMs()).atZone(zone).toLocalDate()
+    val day = when (at.toLocalDate()) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> at.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+    }
+    Row(verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 7.dp).size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DeskText(reading.title, size = 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false), maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                SubText("$day \u00b7 ${formatClock(at.toLocalTime(), use24h)}", size = 12.sp)
+            }
+            SubText(reading.explain, size = 12.sp, maxLines = 2)
+        }
     }
 }
 

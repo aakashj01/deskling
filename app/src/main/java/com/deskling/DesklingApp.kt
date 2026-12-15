@@ -6,6 +6,7 @@ import com.deskling.core.PetEngine
 import com.deskling.core.PetEvent
 import com.deskling.core.PetResult
 import com.deskling.data.CalendarRepo
+import com.deskling.diag.CloseLog
 import com.deskling.data.Stores
 import com.deskling.data.WeatherRepo
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,11 @@ class DesklingApp : Application() {
     val stores by lazy { Stores(this, scope) }
     val weather by lazy { WeatherRepo(stores) }
     val calendar by lazy { CalendarRepo(this, stores) }
+
+    override fun onCreate() {
+        super.onCreate()
+        CloseLog.install(this)
+    }
 
     private val _petResults = MutableSharedFlow<PetResult>(extraBufferCapacity = 16)
     /** Every game event result, so the UI can celebrate level-ups, badges and coins. */

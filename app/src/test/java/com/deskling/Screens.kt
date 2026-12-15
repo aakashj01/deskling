@@ -136,6 +136,8 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         val use24h: Boolean = true,
         val widgets: HomeWidgets = HomeWidgets(),
         val aqi: AqiScale = AqiScale.US,
+        /** Fill Android's record of past closes before this shot. */
+        val closes: Boolean = false,
         val air: AirQuality? = AirQuality(0, usAqi = 42, europeanAqi = 28, pm25 = 8.3, pm10 = 14.0, uvNow = 1.2, uvPeak = 1.6),
     )
 
@@ -145,6 +147,23 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
     }
 
     private fun at(h: Int, m: Int) = fixed.withHour(h).withMinute(m)
+
+    /** A night's worth of closes as Android would record them, newest first, plus Deskling's own crash note. */
+    private fun addCloses(app: DesklingApp, now: Long) {
+        val am = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.ActivityManager::class.java))
+        fun info(minsAgo: Long, reason: Int, status: Int = 0, description: String? = null, importance: Int = 100) =
+            org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setTimestamp(now - minsAgo * 60_000).setReason(reason).setStatus(status).setDescription(description)
+                .setImportance(importance).setPss(212_000).setRss(301_000).setProcessName(app.packageName).build()
+        val crashAt = now - 7 * 60 * 60_000L
+        java.io.File(app.filesDir, "closes").apply { mkdirs() }.resolve("crash-${crashAt - 200}.txt")
+            .writeText("thread main\njava.lang.IllegalStateException: test crash\n\tat com.deskling.Fake.run(Fake.kt:1)")
+        // Robolectric hands them back newest first when added oldest first.
+        am.addApplicationExitInfo(info(26 * 60, com.deskling.core.CloseReasons.PACKAGE_UPDATED))
+        am.addApplicationExitInfo(info(9 * 60, com.deskling.core.CloseReasons.SIGNALED, status = 9, description = "kill background"))
+        am.addApplicationExitInfo(info(7 * 60, com.deskling.core.CloseReasons.CRASH))
+        am.addApplicationExitInfo(info(3 * 60, com.deskling.core.CloseReasons.ANR, description = "Input dispatching timed out"))
+    }
 
     private fun seed(app: DesklingApp, s: Shot) = runBlocking {
         val now = at(s.hour, s.minute)
@@ -256,6 +275,30 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         compose.onNodeWithText("Treat").assertDoesNotExist()
     }
 
+    /** Copy details hands over the plain report, with the crash's own stack trace matched to Android's record. */
+    @Test fun closeReportCopies() {
+        val app = ApplicationProvider.getApplicationContext<DesklingApp>()
+        val s = Shot("trouble", settings = true)
+        seed(app, s)
+        val now = at(s.hour, s.minute).toInstant().toEpochMilli()
+        addCloses(app, now)
+        val vm = DeskViewModel(app)
+        compose.setContent {
+            CompositionLocalProvider(LocalDeskClock provides DeskClock { now }, LocalStillFrames provides true) {
+                DeskApp(vm, luxOverride = s.lux, openSettings = true)
+            }
+        }
+        compose.onNodeWithText("Troubleshooting").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Crashed").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Copy details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Copied").assertIsDisplayed()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
+        val must = listOf("Deskling close report", "Battery optimisation:", "Froze, and Android closed it", "Closed by the phone",
+            "android says: kill background", "status=9", "IllegalStateException: test crash", "Fake.kt:1", "Updated")
+        must.forEach { org.junit.Assert.assertTrue("report is missing '$it':\n$clip", it in clip) }
+    }
+
     @Test fun allScreens() {
         val app = ApplicationProvider.getApplicationContext<DesklingApp>()
         val shots = listOf(
@@ -302,6 +345,8 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
                 air = AirQuality(0, usAqi = 158, europeanAqi = 66, pm25 = 72.0, pm10 = 140.0, uvNow = 3.4, uvPeak = 5.2, indiaAqi = 168)),
             Shot("40_home_air_india_large", theme = "minimal", aqi = AqiScale.INDIA, widgets = HomeWidgets(layout = WidgetLayout.ONE, single = listOf(HomeWidget.AIR)),
                 air = AirQuality(0, usAqi = 231, europeanAqi = 98, pm25 = 160.0, pm10 = 290.0, uvNow = 2.1, uvPeak = 3.0, indiaAqi = 342)),
+            Shot("41_settings_trouble_empty", settings = true, tap = "Troubleshooting"),
+            Shot("42_settings_trouble", settings = true, tap = "Troubleshooting", closes = true),
         )
         val only = System.getProperty("shots")?.takeIf { it.isNotBlank() }?.split(',')?.toSet()
         var current by mutableStateOf<Shot?>(null)
@@ -323,6 +368,7 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
         for (s in shots) {
             if (only != null && shots.indexOf(s).let { s.name.substring(0, 2) } !in only) continue
             seed(app, s)
+            if (s.closes) addCloses(app, at(s.hour, s.minute).toInstant().toEpochMilli())
             current = s
             compose.waitForIdle()
             s.tap?.split('>')?.forEach { t ->
@@ -336,6 +382,8 @@ abstract class ScreenSet(private val dir: String = "", private val fontScale: Fl
             }
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(1500)
+            // Lists read off the main thread (Troubleshooting) settle before the capture.
+            if (s.tap == "Troubleshooting") compose.waitUntil(5_000) { compose.onAllNodesWithText("Checking\u2026").fetchSemanticsNodes().isEmpty() }
             compose.waitForIdle()
             compose.onRoot().captureRoboImage("screenshots/$dir${s.name}.png")
         }
