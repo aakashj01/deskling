@@ -228,6 +228,10 @@ object PetEngine {
         return s.copy(happiness = h, lastDecayAt = nowMs)
     }
 
+    /** Free treats still available [today]. A count saved on an earlier day no longer applies. */
+    fun treatsLeft(s: PetState, today: LocalDate): Int =
+        (DAILY_FREE_TREATS - rollDaily(s, today).dailyTreats).coerceAtLeast(0)
+
     private fun rollDaily(s: PetState, today: LocalDate): PetState =
         if (s.dailyDate == today.toString()) s else s.copy(dailyDate = today.toString(), dailyPetXp = 0, dailyTreats = 0, dailyPlays = 0)
 

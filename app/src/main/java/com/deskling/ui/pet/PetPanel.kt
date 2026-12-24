@@ -205,7 +205,7 @@ private fun PetHome(vm: DeskViewModel, ambient: Ambient, pet: PetState) {
         if (t - lastPetMs > 1_500) { lastPetMs = t; vm.petEvent(PetEvent.Petted) }
     }
     fun onTreat() {
-        if (pet.dailyTreats >= PetEngine.DAILY_FREE_TREATS) { vm.petEvent(PetEvent.Treat); return } // the engine explains why
+        if (PetEngine.treatsLeft(pet, now.toLocalDate()) == 0) { vm.petEvent(PetEvent.Treat); return } // the engine explains why
         awakeUntil = clock.nowMs() + 20_000
         bowlFull = true
         perform(PetAction.EAT, 1_800)
@@ -244,7 +244,7 @@ private fun PetHome(vm: DeskViewModel, ambient: Ambient, pet: PetState) {
                     StatChip(Modifier.weight(1f), { CoinGlyph(Modifier.size(18.dp)) }, "${pet.coins}", "coins")
                     StatChip(Modifier.weight(1f), { Icon(Icons.Rounded.LocalFireDepartment, null, Modifier.size(18.dp), tint = Color(0xFFFF8A3D)) }, "${pet.streakDays}", if (pet.streakDays == 1) "day" else "days")
                 }
-                val treatsLeft = (PetEngine.DAILY_FREE_TREATS - pet.dailyTreats).coerceAtLeast(0)
+                val treatsLeft = PetEngine.treatsLeft(pet, now.toLocalDate())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(Icons.Rounded.Cookie, "Treat", "$treatsLeft left today", Modifier.weight(1f), ::onTreat)
                     ActionButton(Icons.Rounded.SportsBaseball, "Play", "fetch!", Modifier.weight(1f), ::onPlay)

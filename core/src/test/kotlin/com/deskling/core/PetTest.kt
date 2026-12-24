@@ -65,6 +65,17 @@ class PetTest {
         assertEquals(4, tomorrow.state.counters.treats)
     }
 
+    @Test fun treatsLeftResetsAtMidnightWithoutAnyAction() {
+        var s = fresh()
+        val today = t0.atZone(zone).toLocalDate()
+        assertEquals(3, PetEngine.treatsLeft(s, today))
+        repeat(3) { s = PetEngine.apply(s, PetEvent.Treat, t0, zone).state }
+        assertEquals(0, PetEngine.treatsLeft(s, today))
+        // The saved count is still yesterday's, but the next day shows all three again.
+        assertEquals(3, s.dailyTreats)
+        assertEquals(3, PetEngine.treatsLeft(s, today.plusDays(1)))
+    }
+
     @Test fun happinessNeverDropsBelowFloor() {
         val s = fresh().copy(happiness = 60f)
         val later = PetEngine.decay(s, t0.plus(Duration.ofDays(30)))
